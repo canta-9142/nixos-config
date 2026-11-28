@@ -1,16 +1,9 @@
 { inputs }:
 
 [
-  inputs.niri.overlays.niri
   inputs.nix-meltype.overlays.default
 
-  # Compatibility shim until niri-flake stops referring to the removed name.
   (final: prev: {
-    libdisplay-info_0_2 = prev.libdisplay-info_0_3.overrideAttrs {
-      version = "0.2.0";
-      __intentionallyOverridingVersion = true;
-    };
-
     # GitWand-Nix still uses the deprecated appimageTools.extractType2 alias.
     gitwand = inputs.gitwand.packages.${final.stdenv.hostPlatform.system}.default.override {
       appimageTools = final.appimageTools // {

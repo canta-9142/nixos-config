@@ -8,12 +8,9 @@ All four hosts use the same pinned `nixpkgs` input.
 
 ![Desktop image](./assets/images/desktop-rice.png)
 
-Niri and Umbriel are available as separate SDDM sessions. After activating the
-configuration, log out and select **Umbriel** in SDDM to try it; select **Niri**
-to return. Both sessions use the same Noctalia settings and Hyprlock/Hypridle.
-
-Umbriel starts with a scrolling layout and mirrors Niri's main shortcuts,
-monitor positions, keyboard and touchpad settings. Its additional shortcuts are:
+Select **Umbriel** in SDDM to start the desktop with Noctalia and
+Hyprlock/Hypridle. Umbriel starts with a scrolling layout and supports these
+layout and scratchpad shortcuts.
 
 - `Super+L`: cycle scrolling, dwindle, master and stacking layouts.
 - `Super+Shift+Space`: move the focused window to the scratchpad.

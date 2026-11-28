@@ -25,7 +25,6 @@
       };
       animations = {
         enabled = true;
-        # Niri does not expose the desktop behind transparent lock surfaces.
         animation = [
           "fadeIn, 2000"
           "fadeOut, 3000"

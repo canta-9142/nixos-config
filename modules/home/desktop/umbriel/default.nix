@@ -91,7 +91,6 @@
         }
       ];
 
-      # Match Niri's keys where actions have an equivalent in Umbriel.
       keybinds = {
         "Mod+C" = "column-center";
         "Mod+Ctrl+Down" = "window-move-down";
@@ -213,7 +212,6 @@
           allow_when_locked = true;
         };
 
-        # Umbriel-specific features, without replacing existing Niri shortcuts.
         "Mod+L" = {
           action = "workspace-set-layout toggle";
           repeat = false;

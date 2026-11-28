@@ -93,6 +93,15 @@ let
   '';
 in
 {
+  home.pointerCursor = {
+    enable = true;
+    package = pkgs.bibata-cursors;
+    name = "Bibata-Modern-Ice";
+    size = 24;
+    gtk.enable = true;
+    x11.enable = true;
+  };
+
   xdg.configFile = {
     "gtk-3.0/gtk.css".force = lib.mkForce true;
     "gtk-4.0/gtk.css".force = lib.mkForce true;

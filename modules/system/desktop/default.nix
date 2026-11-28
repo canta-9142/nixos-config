@@ -2,7 +2,6 @@
 
 {
   imports = [
-    ./niri.nix
     ./umbriel.nix
     ./sddm.nix
     ./input-method.nix
@@ -33,4 +32,40 @@
     layout = "us";
     variant = "";
   };
+
+  services = {
+    gnome.gnome-keyring.enable = true;
+    power-profiles-daemon.enable = true;
+    upower.enable = true;
+    logind.settings.Login.HandleLidSwitch = "suspend";
+  };
+  security.pam.services.hyprlock = { };
+
+  environment.sessionVariables.NIXOS_OZONE_WL = "1";
+
+  networking.firewall.allowedTCPPorts = [ 5900 ]; # for wayvnc
+
+  environment.systemPackages = with pkgs; [
+    fuzzel
+    swayidle
+
+    wl-clipboard
+    wl-mirror
+    grim
+    slurp
+    swappy
+
+    brightnessctl
+    playerctl
+    pamixer
+    pavucontrol
+
+    gowall
+    papirus-icon-theme
+    adwaita-icon-theme
+    bibata-cursors
+    nwg-look
+
+    wayvnc
+  ];
 }

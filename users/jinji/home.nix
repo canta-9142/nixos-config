@@ -14,7 +14,6 @@ _:
     ../../modules/home/desktop/hyprlock.nix
     ../../modules/home/desktop/mako.nix
     ../../modules/home/desktop/noctalia
-    ../../modules/home/desktop/niri
     ../../modules/home/desktop/umbriel
     ../../modules/home/programs/codex
   ];

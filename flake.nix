@@ -41,8 +41,6 @@
 
     qshare.url = "github:canta-9142/qshare";
 
-    niri.url = "github:epireyn/niri-flake";
-
     # Keep Umbriel's own nixpkgs pin so its binary cache can be used.
     umbriel.url = "github:noctalia-dev/umbriel/cachix";
 
@@ -166,7 +164,6 @@
 
               inputs.nix-flatpak.nixosModules.nix-flatpak
               inputs.sops-nix.nixosModules.sops
-              inputs.niri.nixosModules.niri
               inputs.lanzaboote.nixosModules.lanzaboote
               inputs.mikuboot.nixosModules.default
             ];
