@@ -7,6 +7,7 @@
     ./initrd-debug.nix
     ../../modules/system/server
     ../../modules/system/server/ssh.nix
+    ../../modules/system/cloudflare-warp.nix
   ];
 
   networking = {
