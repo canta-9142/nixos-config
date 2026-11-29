@@ -11,6 +11,7 @@ _:
     ./locale.nix
     ./services.nix
     ./packages.nix
+    ./wayrdp.nix
 
     ../../modules/system/nix
     ../../modules/system/cli.nix

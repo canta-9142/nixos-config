@@ -22,6 +22,20 @@ uses Noctalia's region screenshot tool. Umbriel's configuration lives in
 `modules/home/desktop/umbriel/default.nix`. GUI behavior, input methods, remote
 access and suspend/resume should be checked in the actual Umbriel session.
 
+### Remote desktop over WARP
+
+After activating the configuration and logging into Umbriel, connect from a
+Cloudflare WARP Mesh peer to `100.96.0.2:3389` as `jinji`. Use an RDP client
+with RemoteFX support, such as FreeRDP. To copy the RDP password from SOPS on
+the laptop, run this in an Umbriel terminal and paste it into the client.
+
+```console
+sops decrypt --extract '["password"]' secrets/wayrdp.yaml | wl-copy --trim-newline
+```
+
+Verify the TLS certificate fingerprint on first connection. The certificate
+is generated at `~/.local/share/wayrdp/tls.crt` when `wayrdp` starts.
+
 ## Layout
 
 ```plain
