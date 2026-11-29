@@ -71,18 +71,14 @@ CPUパッチの該当フラグをbit 13へ移し、同じ箇所のパッチ文�
 
 ### initrdでの起動診断
 
-`initrd-debug.nix`で、ルートFSをマウントする前から両方の有線LANとDHCP・SSHを有効にする。
+`initrd-debug.nix`で、ルートFSをマウントする前から両方の有線LANとDHCPを有効にする。
 MAC用に`dwmac-sun8i`・`dwmac-sun55i`をinitrdで読み込む。
 実機の両PHYのIDは`0x7b744412`で、`Generic PHY`により1 GbpsでのリンクとDHCP取得を確認した。
 初期のYT8531想定で追加した`motorcomm`も診断構成に残っているが、この実機にはバインドしていない。
-DHCPホスト名は`cubiea5e-initrd`。ルーターのリース一覧でIPアドレスを確認し、
-共通設定に登録した`jinji`の公開鍵に対応する秘密鍵で接続する。
+DHCPホスト名は`cubiea5e-initrd`。起動途中の診断にはシリアルコンソール（UART0、115200 baud）
+または診断用USBメモリ（UUID `9F30-F9CD`）を使う。SSHは通常起動後に`jinji`・ポート22で利用できる。
 
-```sh
-ssh -p 2222 root@IPアドレス
-```
-
-SSH接続後に、NVMe・PCIeの検出とルートFSの待機状態を確認する。
+initrdのシリアルシェルでは、NVMe・PCIeの検出とルートFSの待機状態を確認できる。
 
 ```sh
 ip -br address
@@ -94,16 +90,12 @@ systemctl --failed
 systemctl status sysroot.mount
 ```
 
-ホスト鍵は起動時にRAM上で生成し、イメージやバイナリキャッシュには秘密鍵を含めない。
-再起動でホスト鍵が変わるため、既知の機器であることを確認したうえで、必要なら
-`ssh-keygen -R '[IPアドレス]:2222'`で古い登録を削除する。
-initrdのSSHは鍵認証のみ。ルートFS待機が失敗してemergency modeに移っても、ネットワークとSSHを維持する。
-通常の起動が完了するとinitrdのSSHは終了し、以降は下記の`jinji`・ポート22を使用する。
-カーネルがinitrdを実行する前に停止する場合、この診断用SSHも起動しない。
-
 initrd開始の目印として、`initrd-led-marker.service`がモジュールの読み込み・ルートFSの
 マウントより前にステータスLEDを常時点灯にする。GPIO LEDドライバはカーネル組み込み。
 DTB側の緑LEDも常時点灯にした試験では、緑だけの点灯と青も点灯する段階を区別できる。
+
+### 過去の起動診断記録
+
 NVMe上の`cubiea5e-stage-marker.dtb`は、PCIe・Combo PHYを無効にしたDTBに、緑LEDの
 `linux,default-trigger = "default-on"`を追加した試験用コピー。元のDTBは残している。
 PCIeの再有効化試験では`cubiea5e-pcie-debug.dtb`を使う。LED設定を維持し、
@@ -383,7 +375,9 @@ PCIe Gen1・×1で、initrdによるPCI設定復元が実行されていた。
 その際に`/var/run`が実ディレクトリとして残り、`nscd`も読み取り専用エラーで失敗した。
 実機停止中に内容を退避し、`/var/run`を`/run`へのシンボリックリンクへ戻した。
 
-USBログ採取の試験では、UUIDが`9F30-F9CD`のFAT形式USBメモリにのみ書き込む。
+### USBへの起動ログ保存
+
+起動ログはUUIDが`9F30-F9CD`のFAT形式USBメモリにのみ書き込む。
 `initrd-usb-debug.service`はバックグラウンドで動き、モジュール読み込み・ネットワーク・
 PCIe復元の開始条件にはしない。USBのUUIDリンクが現れた場合だけログ採取を開始し、
 約5秒間隔（コマンドの実行時間を除く）で`cubiea5e-boot-XXXXXXXX/`内を更新する。

@@ -84,7 +84,7 @@ while true; do
       cat /sys/kernel/debug/devices_deferred
     fi
     timeout 5 systemctl --no-pager --full status \
-      systemd-modules-load systemd-udevd systemd-networkd sshd sysroot.mount || true
+      systemd-modules-load systemd-udevd systemd-networkd sysroot.mount || true
     timeout 5 systemctl --no-pager --failed || true
   } > "$output/status.txt.new" 2>&1
   mv "$output/status.txt.new" "$output/status.txt"

@@ -1,4 +1,4 @@
-{ config, pkgs, ... }:
+{ pkgs, ... }:
 {
   # Diagnose firmware-enabled clocks or power domains being disabled during boot.
   boot.kernelParams = [
@@ -29,22 +29,7 @@
       "dwmac-sun8i"
       "dwmac-sun55i"
     ];
-    network = {
-      enable = true;
-      ssh = {
-        enable = true;
-        port = 2222;
-        authorizedKeys = config.users.users.jinji.openssh.authorizedKeys.keys;
-        # Generate an ephemeral host key in RAM, never in the published image.
-        hostKeys = [ ];
-        ignoreEmptyHostKeys = true;
-        extraConfig = ''
-          HostKey /run/initrd-ssh-host-key
-          AllowUsers root
-          PermitRootLogin prohibit-password
-        '';
-      };
-    };
+    network.enable = true;
     systemd = {
       shell.enable = true;
       network = {
@@ -67,7 +52,6 @@
         lspci = "${pkgs.pciutils}/bin/lspci";
         setpci = "${pkgs.pciutils}/bin/setpci";
         lsblk = "${pkgs.util-linux}/bin/lsblk";
-        ssh-keygen = "${pkgs.openssh}/bin/ssh-keygen";
       };
       services = {
         initrd-pcie-gen1 = {
@@ -190,16 +174,6 @@
                 echo default-on > "$trigger"
               fi
             done
-          '';
-        };
-        sshd = {
-          unitConfig.IgnoreOnIsolate = true;
-          before = [ "initrd-switch-root.target" ];
-          conflicts = [ "initrd-switch-root.target" ];
-          preStart = ''
-            if [ ! -s /run/initrd-ssh-host-key ]; then
-              /bin/ssh-keygen -q -t ed25519 -N "" -f /run/initrd-ssh-host-key
-            fi
           '';
         };
         systemd-networkd = {

@@ -7,15 +7,11 @@ assert kernel.stdenv.buildPlatform.system == "x86_64-linux";
 assert kernel.stdenv.hostPlatform.system == "aarch64-linux";
 assert kernel.configfile.system == "x86_64-linux";
 assert config.nix.package.system == "aarch64-linux";
-assert config.boot.initrd.network.ssh.port == 2222;
-assert config.boot.initrd.network.ssh.hostKeys == [ ];
+assert !config.boot.initrd.network.ssh.enable;
 assert builtins.elem "systemd-udev-trigger.service"
   config.boot.initrd.systemd.services.initrd-pcie-gen1.before;
 assert builtins.elem "systemd-modules-load.service"
   config.boot.initrd.systemd.services.initrd-pcie-gen1.before;
-assert
-  config.boot.initrd.network.ssh.authorizedKeys
-  == config.users.users.jinji.openssh.authorizedKeys.keys;
 pkgs.stdenv.mkDerivation {
   name = "cubiea5e-kernel-dtb-check";
   inherit (kernel) src patches;
