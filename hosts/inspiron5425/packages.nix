@@ -46,6 +46,7 @@
     firefox
     google-chrome
     discord
+    easyeffects
     spotatui
     slack
     thunderbird
