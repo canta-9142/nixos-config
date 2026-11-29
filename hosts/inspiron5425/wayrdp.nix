@@ -13,6 +13,8 @@ let
       hash = "sha256-14xNBJnR3wAs/oH1/ODVFjzm4mEh81VWUU9GTW0KAdU=";
     };
 
+    patches = [ ./wayrdp-pointer-buttons.patch ];
+
     nativeBuildInputs = with pkgs; [
       makeWrapper
       pkg-config

@@ -1,0 +1,76 @@
+--- a/src/rdp.c
++++ b/src/rdp.c
+@@ -49,6 +49,7 @@
+     freerdp_peer *peer;          // the one client, or NULL
+     bool peer_activated;
+     bool peer_authenticated;
++    UINT16 pressed_buttons;
+
+     // Sound. The two channels belong to the peer and are torn down with it;
+     // the PipeWire side belongs to the process and outlives every client, so a
+@@ -135,26 +136,42 @@
+
+ // --- pointer ---------------------------------------------------------------
+
++static void set_pointer_buttons(struct wr_server *s, UINT16 pressed_buttons) {
++    static const struct {
++        UINT16 flag;
++        uint32_t evdev;
++    } buttons[] = {
++        { PTR_FLAGS_BUTTON1, BTN_LEFT },
++        { PTR_FLAGS_BUTTON2, BTN_RIGHT },
++        { PTR_FLAGS_BUTTON3, BTN_MIDDLE },
++    };
++
++    // Clients can send both MOVE+DOWN and DOWN for the same press.
++    const UINT16 changed = s->pressed_buttons ^ pressed_buttons;
++    for (size_t i = 0; i < sizeof(buttons) / sizeof(buttons[0]); i++) {
++        if (changed & buttons[i].flag)
++            wr_pointer_button(s->wayland, buttons[i].evdev,
++                              (pressed_buttons & buttons[i].flag) != 0);
++    }
++    s->pressed_buttons = pressed_buttons;
++}
++
+ static BOOL peer_mouse(rdpInput *input, UINT16 flags, UINT16 x, UINT16 y) {
+     wrPeerContext *ctx = (wrPeerContext *)input->context;
+     struct wr_server *s = ctx->server;
+     if (!s->peer_activated) return TRUE;
+
+-    if (flags & PTR_FLAGS_MOVE)
++    const UINT16 buttons = flags & (PTR_FLAGS_BUTTON1 | PTR_FLAGS_BUTTON2 | PTR_FLAGS_BUTTON3);
++
++    // Button events carry coordinates even without PTR_FLAGS_MOVE.
++    if ((flags & PTR_FLAGS_MOVE) || buttons)
+         wr_pointer_motion(s->wayland, x, y);
+
+-    // A button event carries the position too, and clients send the two
+-    // together: moving first means the click lands where the user aimed rather
+-    // than wherever the pointer was left.
+-    if (flags & (PTR_FLAGS_BUTTON1 | PTR_FLAGS_BUTTON2 | PTR_FLAGS_BUTTON3)) {
+-        wr_pointer_motion(s->wayland, x, y);
+-
+-        uint32_t button = 0;
+-        if (flags & PTR_FLAGS_BUTTON1) button = BTN_LEFT;
+-        else if (flags & PTR_FLAGS_BUTTON2) button = BTN_RIGHT;
+-        else if (flags & PTR_FLAGS_BUTTON3) button = BTN_MIDDLE;
+-
+-        wr_pointer_button(s->wayland, button, (flags & PTR_FLAGS_DOWN) != 0);
++    if (buttons) {
++        const UINT16 pressed = (flags & PTR_FLAGS_DOWN)
++            ? s->pressed_buttons | buttons
++            : s->pressed_buttons & ~buttons;
++        set_pointer_buttons(s, pressed);
+     }
+
+     if (flags & PTR_FLAGS_WHEEL) {
+@@ -865,6 +882,9 @@
+     if (!s->peer) return;
+     fprintf(stderr, "wayrdp: %s disconnected\n", s->peer->hostname);
+
++    // The virtual pointer survives the RDP peer, so release all held buttons.
++    set_pointer_buttons(s, 0);
++
+     // Channels first: they hold threads that are reading from a transport this
+     // is about to close, and the microphone should disappear from the desktop's
+     // device list the moment the person holding it is gone.
