@@ -95,17 +95,17 @@
     {
       "type": "wm",
       "key": "{#90}│ {#95}Window Manager  {#90}│",
-      "format": "{$1}{pretty-name}  {#2}v{version} ({protocol-name})"
+      "format": "{$1}{pretty-name}  {#2}{version}"
     },
     {
       "type": "shell",
       "key": "{#90}│ {#95}Shell           {#90}│",
-      "format": "{$1}{pretty-name}  {#2}v{version}  (PID:{pid})"
+      "format": "{$1}{pretty-name}  {#2}{version}  (PID:{pid})"
     },
     {
       "type": "terminal",
       "key": "{#90}│ {#95}Terminal        {#90}│",
-      "format": "{$1}{pretty-name}  {#2}v{version}  (PID:{pid})"
+      "format": "{$1}{pretty-name}  {#2}{version}  (PID:{pid})"
     },
     {
       "type": "terminalfont",
