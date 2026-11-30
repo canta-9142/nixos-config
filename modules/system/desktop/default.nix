@@ -38,6 +38,7 @@
     power-profiles-daemon.enable = true;
     upower.enable = true;
     logind.settings.Login.HandleLidSwitch = "suspend";
+    logind.settings.Login.HandlePowerKey = "suspend";
   };
   security.pam.services.hyprlock = { };
 
