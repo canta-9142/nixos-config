@@ -39,14 +39,14 @@
       "format": "{$1}{name}"
     },
     {
-      "type": "os",
-      "key": "{#90}│ {#93}OS              {#90}│",
-      "format": "{$1}{name}  {#2}v{version} ({arch})"
-    },
-    {
       "type": "kernel",
       "key": "{#90}│ {#93}Kernel          {#90}│",
-      "format": "{$1}{sysname}  {#2}v{release}"
+      "format": "{$1}{sysname}  {#2}{release}{$FASTFETCH_KERNEL_SUFFIX}"
+    },
+    {
+      "type": "os",
+      "key": "{#90}│ {#93}Distribution    {#90}│",
+      "format": "{$1}{name}  {#2}{version-id} \"{codename}\" ({arch})"
     },
     {
       "type": "packages",

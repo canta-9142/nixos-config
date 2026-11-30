@@ -15,6 +15,7 @@ _:
 
     ../../modules/system/nix
     ../../modules/system/cli.nix
+    ../../modules/system/fastfetch.nix
     ../../modules/system/fish.nix
     ./remote-rebuild
     ../../modules/system/ssh.nix

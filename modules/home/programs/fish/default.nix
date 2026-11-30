@@ -18,7 +18,7 @@
             set -a options --logo-type builtin --logo nixos
           end
 
-          ${pkgs.fastfetch}/bin/fastfetch $options $argv
+          ${config.programs.fastfetch.package}/bin/fastfetch $options $argv
         '';
       };
 
