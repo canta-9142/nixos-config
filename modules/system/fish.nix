@@ -18,8 +18,13 @@ _:
 
     shellAbbrs = {
       nb = "nh os boot";
+      nt = "nh os test";
       ns = "nh os switch";
       nsu = "nh os switch --update";
+      nid = "nix develop";
+      nif = "nix flake";
+      nis = "nix shell";
+      nisn = "nix shell nixpkgs#";
       mi = "micro";
       g = "git";
       ga = "git add";
@@ -43,6 +48,8 @@ _:
       grh = "git reset --hard HEAD^";
       gs = "git status";
       gst = "git stash";
+      gstp = "git stash pop";
+      gstd = "git stash drop";
       gsw = "git switch -c";
     };
   };
