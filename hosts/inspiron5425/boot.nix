@@ -7,6 +7,8 @@
 }:
 
 let
+  chaseTheme = inputs.nix-packages.packages.${pkgs.stdenv.hostPlatform.system}.plymouth-nixos-chase;
+
   plymouthWithConsoleOverlay =
     (pkgs.plymouth.override {
       systemd = config.boot.initrd.systemd.package;
@@ -26,10 +28,16 @@ let
         themeDir="$out/share/plymouth/themes/nixos-bootlog"
         mkdir -p "$themeDir"
 
-        cp ${../../assets/wallpapers/nix-catppuccin-latte.png} \
-          "$themeDir/background.png"
+        cp ${../../assets/wallpapers/nix-catppuccin-latte.png} "$themeDir/background.png"
         chmod u+w "$themeDir/background.png"
         oxipng --opt max --strip safe "$themeDir/background.png"
+
+        for frame in ${chaseTheme}/share/plymouth/themes/nixos-chase/frame-*.png; do
+          frameName="''${frame##*/frame-}"
+          cp "$frame" "$themeDir/throbber-$frameName"
+        done
+        ln -s throbber-1.png "$themeDir/watermark.png"
+
         for asset in lock entry bullet capslock keyboard keymap-render; do
           cp ${plymouthWithConsoleOverlay}/share/plymouth/themes/spinner/"$asset.png" \
             "$themeDir/$asset.png"

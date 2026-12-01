@@ -16,8 +16,7 @@ let
   };
 
   # Weston paints its own surface before the Qt greeter is ready.  Use the
-  # Plymouth image for that intermediate surface instead of kiosk-shell's
-  # black background.
+  # same wallpaper as the greeter and Plymouth's handoff frame.
   sddmWestonConfig = (pkgs.formats.ini { }).generate "sddm-weston.ini" {
     keyboard = {
       keymap_layout = config.services.xserver.xkb.layout;

@@ -1,17 +1,25 @@
 diff --git a/src/plugins/splash/two-step/plugin.c b/src/plugins/splash/two-step/plugin.c
 --- a/src/plugins/splash/two-step/plugin.c
 +++ b/src/plugins/splash/two-step/plugin.c
-@@ -630,6 +630,7 @@ view_load (view_t *view)
+@@ -195,6 +195,7 @@
+         uint32_t                            background_image_is_scaled : 1;
+         uint32_t                            dialog_clears_firmware_background : 1;
+         uint32_t                            message_below_animation : 1;
++        uint32_t                            throbber_as_background : 1;
+
+         char                               *monospace_font;
+         uint32_t                            plugin_console_messages_updating : 1;
+@@ -631,6 +632,7 @@
  {
          unsigned long x, y, width, title_height = 0, subtitle_height = 0;
          unsigned long screen_width, screen_height, screen_scale;
 +        long background_x = 0, background_y = 0;
          ply_boot_splash_plugin_t *plugin;
          ply_pixel_buffer_t *buffer;
- 
-@@ -665,12 +666,33 @@ view_load (view_t *view)
+
+@@ -665,12 +667,33 @@
                                                                plugin->background_start_color);
- 
+
                  if (plugin->background_image_is_scaled) {
 -                        buffer = ply_pixel_buffer_resize (ply_image_get_buffer (plugin->background_image), screen_width, screen_height);
 +                        long image_width, image_height;
@@ -38,33 +46,127 @@ diff --git a/src/plugins/splash/two-step/plugin.c b/src/plugins/splash/two-step/
                  } else {
                          buffer = ply_pixel_buffer_tile (ply_image_get_buffer (plugin->background_image), screen_width, screen_height);
                  }
- 
+
 -                ply_pixel_buffer_fill_with_buffer (view->background_buffer, buffer, 0, 0);
 +                ply_pixel_buffer_fill_with_buffer (view->background_buffer, buffer,
 +                                                   background_x, background_y);
                  ply_pixel_buffer_free (buffer);
          }
- 
-@@ -1647,11 +1669,6 @@ draw_background (view_t             *view,
+
+@@ -1360,6 +1383,9 @@
+         plugin->message_below_animation =
+                 ply_key_file_get_bool (key_file, "two-step", "MessageBelowAnimation");
+
++        plugin->throbber_as_background =
++                ply_key_file_get_bool (key_file, "two-step", "ThrobberAsBackground");
++
+         progress_function = ply_key_file_get_value (key_file, "two-step", "ProgressFunction");
+
+         if (progress_function != NULL) {
+@@ -1637,7 +1663,7 @@
+
+         if (use_black_background)
+                 ply_pixel_buffer_fill_with_hex_color (pixel_buffer, &area, 0);
+-        else if (view->background_buffer != NULL)
++        else if (view->background_buffer != NULL && !plugin->throbber_as_background)
+                 ply_pixel_buffer_fill_with_buffer (pixel_buffer, view->background_buffer, 0, 0);
+         else if (plugin->background_start_color != plugin->background_end_color)
+                 ply_pixel_buffer_fill_with_gradient (pixel_buffer, &area,
+@@ -1647,12 +1673,11 @@
                  ply_pixel_buffer_fill_with_hex_color (pixel_buffer, &area,
                                                        plugin->background_start_color);
- 
+
 -        if (plugin->should_show_console_messages && use_black_background == false) {
 -                ply_pixel_buffer_fill_with_hex_color (pixel_buffer, &area, plugin->console_background_color);
 -                return;
 -        }
 -
-         if (plugin->watermark_image != NULL) {
+-        if (plugin->watermark_image != NULL) {
++        if (plugin->throbber_as_background && view->throbber != NULL &&
++            !ply_throbber_is_stopped (view->throbber)) {
++                ply_throbber_draw_area (view->throbber, pixel_buffer,
++                                        x, y, width, height);
++        } else if (plugin->watermark_image != NULL) {
                  uint32_t *data;
- 
-@@ -1950,6 +1967,7 @@ show_splash_screen (ply_boot_splash_plugin_t *plugin,
+
+                 data = ply_image_get_data (plugin->watermark_image);
+@@ -1680,6 +1705,12 @@
+         ply_rectangle_t image_area;
+
+         plugin = view->plugin;
++
++        if (plugin->throbber_as_background && plugin->is_idle &&
++            plugin->mode == PLY_BOOT_SPLASH_MODE_BOOT_UP && view->background_buffer != NULL) {
++                ply_pixel_buffer_fill_with_buffer (pixel_buffer, view->background_buffer, 0, 0);
++                return;
++        }
+
+         draw_background (view, pixel_buffer, x, y, width, height);
+
+@@ -1720,7 +1751,7 @@
+                                                     x, y, width, height);
+
+                 if (plugin->mode_settings[plugin->mode].use_animation &&
+-                    view->throbber != NULL)
++                    view->throbber != NULL && !plugin->throbber_as_background)
+                         ply_throbber_draw_area (view->throbber, pixel_buffer,
+                                                 x, y, width, height);
+
+@@ -1950,6 +1981,7 @@
          start_progress_animation (plugin);
- 
+
          plugin->is_visible = true;
 +        unhide_console_messages (plugin);
- 
+
          return true;
  }
+@@ -1964,11 +1996,18 @@
+ static void
+ on_animation_stopped (ply_boot_splash_plugin_t *plugin)
+ {
++        plugin->is_idle = true;
++
++        /* Paint the login wallpaper before the retained splash releases DRM. */
++        if (plugin->throbber_as_background && plugin->mode == PLY_BOOT_SPLASH_MODE_BOOT_UP) {
++                redraw_views (plugin);
++                process_needed_redraws (plugin);
++        }
++
+         if (plugin->idle_trigger != NULL) {
+                 ply_trigger_pull (plugin->idle_trigger, NULL);
+                 plugin->idle_trigger = NULL;
+         }
+-        plugin->is_idle = true;
+ }
+
+ static void
+@@ -2227,7 +2266,7 @@
+                   int                       bullets)
+ {
+         pause_views (plugin);
+-        if (plugin->state == PLY_BOOT_SPLASH_DISPLAY_NORMAL)
++        if (plugin->state == PLY_BOOT_SPLASH_DISPLAY_NORMAL && !plugin->throbber_as_background)
+                 stop_animation (plugin);
+
+         plugin->state = PLY_BOOT_SPLASH_DISPLAY_PASSWORD_ENTRY;
+@@ -2247,7 +2286,7 @@
+                   const char               *entry_text)
+ {
+         pause_views (plugin);
+-        if (plugin->state == PLY_BOOT_SPLASH_DISPLAY_NORMAL)
++        if (plugin->state == PLY_BOOT_SPLASH_DISPLAY_NORMAL && !plugin->throbber_as_background)
+                 stop_animation (plugin);
+
+         plugin->state = PLY_BOOT_SPLASH_DISPLAY_QUESTION_ENTRY;
+@@ -2303,7 +2342,7 @@
+
+         pause_views (plugin);
+
+-        if (plugin->should_show_console_messages)
++        if (plugin->should_show_console_messages && !plugin->throbber_as_background)
+                 stop_animation (plugin);
+
+         plugin->plugin_console_messages_updating = true;
 diff --git a/src/libply-splash-graphics/ply-console-viewer.c b/src/libply-splash-graphics/ply-console-viewer.c
 --- a/src/libply-splash-graphics/ply-console-viewer.c
 +++ b/src/libply-splash-graphics/ply-console-viewer.c

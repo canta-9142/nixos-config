@@ -22,6 +22,8 @@
     mikuboot.url = "gitlab:EvysGarden/mikuboot";
     mikuboot.inputs.nixpkgs.follows = "nixpkgs";
 
+    nix-packages.url = "github:DanielTallon/nix-packages";
+
     home-manager.url = "github:nix-community/home-manager";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
 

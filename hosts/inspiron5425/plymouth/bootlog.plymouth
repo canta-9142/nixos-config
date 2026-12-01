@@ -1,6 +1,6 @@
 [Plymouth Theme]
 Name=NixOS Boot Log
-Description=Boot console output over a full-screen background
+Description=Boot console output over an animated NixOS logo
 ModuleName=two-step
 
 [two-step]
@@ -8,22 +8,25 @@ ImageDir=@IMAGE_DIR@
 Font=Cascadia Code 12
 TitleFont=Cascadia Code 12
 MonospaceFont=Cascadia Code 12
-ConsoleLogTextColor=0x4c4f69ff
+ConsoleLogTextColor=0xe0e0e0ff
 ScaleBackgroundImage=true
-BackgroundStartColor=0xeff1f5
-BackgroundEndColor=0xeff1f5
+BackgroundStartColor=0x000000
+BackgroundEndColor=0x000000
+ThrobberAsBackground=true
+WatermarkHorizontalAlignment=0.5
+WatermarkVerticalAlignment=0.5
 
 [boot-up]
-UseAnimation=false
+UseAnimation=true
 UseEndAnimation=false
 UseProgressBar=false
 
 [shutdown]
-UseAnimation=false
+UseAnimation=true
 UseEndAnimation=false
 UseProgressBar=false
 
 [reboot]
-UseAnimation=false
+UseAnimation=true
 UseEndAnimation=false
 UseProgressBar=false
