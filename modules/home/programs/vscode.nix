@@ -37,6 +37,12 @@ let
       version = "0.32.3";
       hash = "sha256-BYRiFiyynU0iNB2RLBXc+iGUd0sekvww/LoabKPJGr0=";
     }
+    {
+      name = "everforest-complete";
+      publisher = "overengineered-org";
+      version = "1.5.2";
+      hash = "sha256-eLrSTATAm3bMnCWzAjA2A20tNj3hQPybomET77/0t3o=";
+    }
   ];
 in
 {
@@ -78,6 +84,7 @@ in
         "security.workspace.trust.untrustedFiles" = "open";
         "workbench.startupEditor" = "none";
         "workbench.iconTheme" = "material-icon-theme";
+        "workbench.colorTheme" = "Everforest Complete Dark Hard";
         "editor.fontFamily" = lib.mkForce "'Cascadia Code NF', 'Noto Sans Mono CJK JP', monospace";
         "editor.cursorBlinking" = "phase";
         "editor.fontLigatures" = true;
