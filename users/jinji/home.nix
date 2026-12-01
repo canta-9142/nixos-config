@@ -11,6 +11,7 @@ _:
     ../../modules/home/programs/micro.nix
     ../../modules/home/programs/vscode.nix
     ../../modules/home/desktop/gtk.nix
+    ../../modules/home/desktop/qt.nix
     ../../modules/home/desktop/hyprlock.nix
     ../../modules/home/desktop/mako.nix
     ../../modules/home/desktop/noctalia
