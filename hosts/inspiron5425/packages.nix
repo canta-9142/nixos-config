@@ -12,6 +12,7 @@
     ripgrep
     yazi
     mc
+    jq
     nixfmt-tree
     statix
     deadnix
