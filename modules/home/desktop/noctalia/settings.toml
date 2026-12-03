@@ -17,6 +17,7 @@ order = [ "sidebar", "default" ]
         "temp",
         "network_rx",
         "network_tx",
+        "bar_2",
         "nix-monitor",
         "network",
         "battery",
@@ -131,7 +132,7 @@ widget_order = [ "lockscreen-login-box@HDMI-A-1", "lockscreen-login-box@eDP-1" ]
         show_login_button = true
 
 [plugins]
-enabled = [ "8bury/lid-guard", "elijaharch/wl-screen-mirror", "avivbintangaringga/nix-monitor" ]
+enabled = [ "8bury/lid-guard", "elijaharch/wl-screen-mirror", "avivbintangaringga/nix-monitor", "tordex/stdout" ]
 
 [shell.panel]
 floating_offset = 0
@@ -191,6 +192,12 @@ transition_duration = 2000
 
     [wallpaper.monitors.eDP-1]
     path = "/home/jinji/nixos-config/assets/wallpapers/img-2026-04-06_17-14-21.png.jpg"
+
+[widget.bar_2]
+cmd = "forgejo-ci-status"
+interval = 5
+interval_units = "1"
+type = "tordex/stdout:bar"
 
 [widget.battery]
 show_label = false
