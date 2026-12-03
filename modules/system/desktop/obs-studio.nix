@@ -1,9 +1,10 @@
-_:
+{ pkgs, ... }:
 
 {
   programs.obs-studio = {
     enable = true;
     enableVirtualCamera = true;
+    plugins = [ pkgs.obs-studio-plugins.obs-backgroundremoval ];
   };
 
   services.pipewire.extraConfig.pipewire."60-obs-audio" = {
