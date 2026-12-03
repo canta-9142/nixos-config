@@ -4,7 +4,10 @@
   programs.obs-studio = {
     enable = true;
     enableVirtualCamera = true;
-    plugins = [ pkgs.obs-studio-plugins.obs-backgroundremoval ];
+    plugins = [
+      pkgs.obs-studio-plugins.obs-backgroundremoval
+      pkgs.obs-studio-plugins.obs-composite-blur
+    ];
   };
 
   services.pipewire.extraConfig.pipewire."60-obs-audio" = {
