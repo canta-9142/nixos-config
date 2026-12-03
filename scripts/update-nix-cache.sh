@@ -33,6 +33,14 @@ for attempt in 1 2 3; do
   git fetch --no-tags origin main
   base=$(git rev-parse FETCH_HEAD)
   git checkout --detach --force "$base"
+  declare -A before=()
+  for target in "$@"; do
+    [[ $target == .#nixosConfigurations.*.config.system.build.toplevel ]] || continue
+    if path=$(nix eval --accept-flake-config --no-update-lock-file \
+      --raw "${target}.outPath"); then
+      before["$target"]=$path
+    fi
+  done
   nix flake update --accept-flake-config
   if ! git diff --quiet -- flake.lock; then
     git -c user.name=nix-cache-updater \
@@ -72,6 +80,28 @@ for attempt in 1 2 3; do
       echo "Push failed without a competing update; leaving main unchanged" >&2
       exit 1
     fi
+  fi
+
+  if [[ $candidate == "$base" ]]; then
+    echo "flake.lock did not change"
+  else
+    for target in "$@"; do
+      [[ $target == .#nixosConfigurations.*.config.system.build.toplevel ]] || continue
+      host=${target#.#nixosConfigurations.}
+      printf '\n=== Package changes for %s ===\n' "${host%%.*}"
+
+      if [[ -z ${before[$target]:-} ]]; then
+        echo "Package diff unavailable: could not evaluate the previous system output" >&2
+      elif ! after=$(nix eval --accept-flake-config --no-update-lock-file \
+        --raw "${target}.outPath"); then
+        echo "Package diff unavailable: could not evaluate the updated system output" >&2
+      elif [[ ${before[$target]} == "$after" ]]; then
+        echo "System output did not change"
+      elif ! nix store diff-closures --store https://cache.floating-gate.com \
+        "${before[$target]}" "$after"; then
+        echo "Package diff unavailable: could not compare the closures in the binary cache" >&2
+      fi
+    done
   fi
 
   # The scheduled run is attached to its starting SHA. Record success on the

@@ -21,7 +21,15 @@ MOCK = r'''
 import json, os, pathlib, subprocess, sys
 name = pathlib.Path(sys.argv[0]).name
 args = sys.argv[1:]
-stage = "publish" if name == "sudo" else "status" if name == "curl" else "update" if args[:2] == ["flake", "update"] else "check" if args[:2] == ["flake", "check"] else "build" if args[0] == "build" else "verify"
+if name == "nix":
+    stage = {
+        ("flake", "update"): "update",
+        ("flake", "check"): "check",
+        ("store", "verify"): "verify",
+        ("store", "diff-closures"): "diff",
+    }.get(tuple(args[:2]), args[0])
+else:
+    stage = {"sudo": "publish", "curl": "status"}[name]
 commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
 log = pathlib.Path(os.environ["EVENT_LOG"])
 events = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
@@ -41,6 +49,11 @@ if os.environ.get("FAIL_STAGE") == stage:
 if stage == "update" and not os.environ.get("NO_UPDATE"):
     with open("flake.lock", "a") as handle:
         handle.write("updated\n")
+if stage == "eval":
+    host = args[-1].split(".")[2]
+    print(f"/nix/store/{commit}-{host}")
+if stage == "diff":
+    print("example-package: 1.0 → 2.0")
 if stage == "build":
     result = pathlib.Path("result")
     result.unlink(missing_ok=True)
@@ -120,18 +133,37 @@ class UpdateTests(unittest.TestCase):
     def test_success_only_pushes_after_verification(self):
         result = self.run_update()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual([event["stage"] for event in self.events()], ["update", "check", "build", "publish", "verify", "status"])
+        events = self.events()
+        self.assertEqual(
+            [event["stage"] for event in events if event["stage"] not in ("eval", "diff")],
+            ["update", "check", "build", "publish", "verify", "status"],
+        )
         self.assertNotEqual(self.head(), self.initial)
-        check_args, build_args = (event["args"] for event in self.events()[1:3])
+        check_args, build_args = (
+            next(event["args"] for event in events if event["stage"] == stage)
+            for stage in ("check", "build")
+        )
         self.assertEqual(check_args[check_args.index("--max-jobs") + 1], "1")
         self.assertEqual(build_args[build_args.index("--max-jobs") + 1], "2")
         for args in (check_args, build_args):
             self.assertEqual(args[args.index("--cores") + 1], "8")
+        hosts = ("inspiron5425", "ryzen", "rock3b", "cubiea5e")
         expected_targets = [
-            f".#nixosConfigurations.{name}.config.system.build.toplevel"
-            for name in ("inspiron5425", "ryzen", "rock3b", "cubiea5e")
+            f".#nixosConfigurations.{name}.config.system.build.toplevel" for name in hosts
         ] + [".#rock3b-image", ".#cubiea5e-image"]
         self.assertEqual(build_args[-len(expected_targets):], expected_targets)
+        verified = next(i for i, event in enumerate(events) if event["stage"] == "verify")
+        self.assertEqual(
+            [event["args"][2:] for event in events[verified + 1:] if event["stage"] == "diff"],
+            [
+                ["--store", "https://cache.floating-gate.com",
+                 f"/nix/store/{self.initial}-{host}", f"/nix/store/{self.head()}-{host}"]
+                for host in hosts
+            ],
+        )
+        for host in hosts:
+            self.assertIn(f"=== Package changes for {host} ===", result.stdout)
+        self.assertEqual(result.stdout.count("example-package: 1.0 → 2.0"), len(hosts))
         self.assertIn("[skip ci]", git(self.remote, "log", "-1", "--format=%s", "main"))
         self.assertEqual(git(self.remote, "diff-tree", "--no-commit-id", "--name-only", "-r", "main"), "flake.lock")
 
@@ -179,6 +211,18 @@ class UpdateTests(unittest.TestCase):
         result = self.run_update(NO_UPDATE="1")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.head(), self.initial)
+        self.assertIn("flake.lock did not change", result.stdout)
+        self.assertFalse(any(event["stage"] == "diff" for event in self.events()))
+        self.assertEqual(self.events()[-1]["stage"], "status")
+
+    def test_missing_cached_closure_does_not_fail_the_update(self):
+        result = self.run_update(
+            targets=[".#nixosConfigurations.ryzen.config.system.build.toplevel"],
+            FAIL_STAGE="diff",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("could not compare the closures in the binary cache", result.stderr)
+        self.assertNotEqual(self.head(), self.initial)
         self.assertEqual(self.events()[-1]["stage"], "status")
 
     def test_conflict_rebuilds_from_new_main(self):
@@ -186,6 +230,10 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(sum(event["stage"] == "build" for event in self.events()), 2)
         self.assertEqual(git(self.remote, "show", "main:setting"), "1")
+        base = git(self.remote, "rev-parse", "main^")
+        diffs = [event for event in self.events() if event["stage"] == "diff"]
+        self.assertEqual(len(diffs), 4)
+        self.assertTrue(all(event["args"][-2].startswith(f"/nix/store/{base}-") for event in diffs))
         self.assertEqual(self.events()[-1]["commit"], self.head())
 
     def test_repeated_conflicts_stop_after_three_attempts(self):
