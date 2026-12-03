@@ -5,6 +5,18 @@
 }:
 
 let
+  # Keep the Nixpkgs binary patches when updating the Marketplace version.
+  cppTools = pkgs.vscode-extensions.ms-vscode.cpptools.overrideAttrs (finalAttrs: {
+    version = "1.35.6";
+    src = pkgs.vscode-utils.fetchVsixFromVscodeMarketplace {
+      inherit (finalAttrs) version;
+      publisher = "ms-vscode";
+      name = "cpptools";
+      arch = "linux-x64";
+      hash = "sha256-hYBS0ckg+USN6+szaVK18to9HGhMRBfegZIW0AmUL94=";
+    };
+  });
+
   marketplaceExtensions = pkgs.vscode-utils.extensionsFromVscodeMarketplace [
     {
       name = "mermaid-to-pdf";
@@ -13,10 +25,28 @@ let
       hash = "sha256-7m8tJdgLYZkESy/jJpUTw6NwSD4FbKMcYFfzkPK6mhM=";
     }
     {
+      name = "astro-vscode";
+      publisher = "astro-build";
+      version = "2.17.5";
+      hash = "sha256-Et49KN7ZWg3RXaqcMJTrfx3kqTZbnsVa8QFhc5FQjnQ=";
+    }
+    {
+      name = "sqlite-db-viewer";
+      publisher = "keyshout";
+      version = "0.1.6";
+      hash = "sha256-NJ0sQFbzawjxqyfc3MFZycZnrhBRurNvjWv4yOmAadA=";
+    }
+    {
+      name = "marp-vscode";
+      publisher = "marp-team";
+      version = "3.6.1";
+      hash = "sha256-+MGi8j/4PsmURnRTRi0Q4ogLsjEtiPm+FyuLlK3uK44=";
+    }
+    {
       name = "vscode-mermaid-chart";
       publisher = "mermaidchart";
-      version = "2.7.5";
-      hash = "sha256-S8CsGmMk+y3+84yvCKNbeMtHr1tGWsOq7YBl7B049Uw=";
+      version = "2.8.4";
+      hash = "sha256-XXI54r5Dj0qcG6lrgWqPHzDqPVlYzjEQgbavQ+BvHuI=";
     }
     {
       name = "markdown-pdf";
@@ -27,9 +57,15 @@ let
     {
       name = "chatgpt";
       publisher = "openai";
-      version = "26.803.61601";
+      version = "26.1123.101703";
       arch = "linux-x64";
-      hash = "sha256-b9qNNTfOk8ALntHCAi3oK/2fHiCtsqyI3Zv26lgskB4=";
+      hash = "sha256-7NhP4W5b347xALpnAokIAqwLsZblwx4GHMv7NbGqmtI=";
+    }
+    {
+      name = "codex-audio";
+      publisher = "openai";
+      version = "26.1123.101703";
+      hash = "sha256-zS8KI6yzH3DxYtOfUUhQwn0xGlw8gDeWWxEXSRKV2G8=";
     }
     {
       name = "vscode-github-actions";
@@ -40,8 +76,8 @@ let
     {
       name = "everforest-complete";
       publisher = "overengineered-org";
-      version = "1.5.2";
-      hash = "sha256-eLrSTATAm3bMnCWzAjA2A20tNj3hQPybomET77/0t3o=";
+      version = "1.7.0";
+      hash = "sha256-AsLE4D/6kmd9igWwaCtL6Sq9nTKsrltATBAkDUEfFxs=";
     }
   ];
 in
@@ -56,16 +92,15 @@ in
       extensions =
         with pkgs.vscode-extensions;
         [
-          astro-build.astro-vscode
           codezombiech.gitignore
+          fortran-lang.linter-gfortran
           golang.go
           humao.rest-client
           jnoortheen.nix-ide
-          marp-team.marp-vscode
           mkhl.direnv
           ms-python.python
           ms-python.vscode-pylance
-          ms-vscode.cpptools
+          cppTools
           myriad-dreamin.tinymist
           pkief.material-icon-theme
           tomoki1207.pdf
@@ -77,6 +112,7 @@ in
         "github.copilot.enable" = {
           markdown = true;
           go = false;
+          python = false;
         };
         "explorer.confirmDelete" = false;
         "explorer.confirmDragAndDrop" = false;
