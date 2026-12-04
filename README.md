@@ -185,11 +185,12 @@ Settings changed from the Noctalia GUI are saved to
 `~/.local/state/noctalia/settings.toml`. They are not automatically reflected in
 the Home Manager configuration.
 
-After adjusting the settings in the GUI, update the Home Manager snapshot with:
+Export the merged configuration to update the Home Manager snapshot. The
+export includes the declarative settings and GUI overrides.
 
 ```console
-cp ~/.local/state/noctalia/settings.toml \
-  ~/nixos-config/modules/home/desktop/noctalia/settings.toml
+noctalia_config=$(noctalia config export --credentials omit) &&
+  printf '%s\n' "$noctalia_config" > ~/nixos-config/modules/home/desktop/noctalia/settings.toml
 ```
 
 Runtime settings take precedence over the Home Manager defaults, so GUI changes
