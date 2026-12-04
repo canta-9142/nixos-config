@@ -21,7 +21,7 @@
 
   nix.gc = {
     automatic = true;
-    dates = "Sun 02:00";
+    dates = "*-*-* 02:00:00";
     options = "--delete-older-than 14d";
     persistent = true;
   };
