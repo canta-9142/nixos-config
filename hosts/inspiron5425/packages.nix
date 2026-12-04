@@ -57,6 +57,7 @@
     krita
     xmind
     kicad
+    ltspice
     arduino-ide
     kooha
     pympress
