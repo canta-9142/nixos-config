@@ -36,11 +36,6 @@
       ];
     };
 
-    zoxide = {
-      enable = true;
-      enableFishIntegration = true;
-    };
-
     fzf = {
       enable = true;
       # fzf-fish provides the Fish key bindings.

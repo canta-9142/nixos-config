@@ -1,5 +1,7 @@
 { pkgs, ... }:
 {
+  programs.zoxide.enable = true;
+
   environment.systemPackages = with pkgs; [
     micro
     git
