@@ -53,6 +53,9 @@
     gitwand.url = "github:canta-9142/GitWand-Nix";
     gitwand.inputs.nixpkgs.follows = "nixpkgs";
 
+    line-linux.url = "github:canta-9142/line-linux-nix";
+    line-linux.inputs.nixpkgs.follows = "nixpkgs";
+
     zen-browser.url = "github:0xc000022070/zen-browser-flake";
     zen-browser.inputs.nixpkgs.follows = "nixpkgs";
 
