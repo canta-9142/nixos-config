@@ -42,6 +42,7 @@
     flatpak-builder
     wineWow64Packages.wayland
     zathura
+    vlc
     nautilus
     chromium
     firefox
