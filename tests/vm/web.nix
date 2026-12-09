@@ -12,6 +12,7 @@ pkgs.testers.runNixOSTest {
     machine.wait_for_unit("caddy.service")
     machine.wait_for_open_port(8080)
     url = "http://127.0.0.1:8080"
+    public_url = "http://127.0.0.1:8082"
     root = "/srv/www/floating-gate"
     with subtest("an uninitialized site is not healthy"):
         assert machine.succeed(f"curl -s -o /dev/null -w '%{{http_code}}' {url}/healthz") == "503"
@@ -30,5 +31,16 @@ pkgs.testers.runNixOSTest {
         assert machine.succeed(f"curl -fsS {url}/") == "second\n"
         machine.succeed(f"rm {root}/releases/second/index.html")
         assert machine.succeed(f"curl -s -o /dev/null -w '%{{http_code}}' {url}/healthz") == "503"
+    with subtest("only health and RSS bypass Anubis"):
+        machine.wait_for_unit("anubis-floating-gate.service")
+        machine.wait_for_open_port(8083)
+        machine.succeed(f"echo second > {root}/current/index.html; echo '<rss/>' > {root}/current/rss.xml")
+        request = "curl -fsS -H 'Host: floating-gate.com' -H 'CF-Connecting-IP: 203.0.113.1'"
+        assert machine.succeed(f"{request} {public_url}/") == "second\n"
+        browser = f"{request} -A Mozilla/5.0"
+        assert machine.succeed(f"{browser} {public_url}/healthz?probe=1") == "ok\n"
+        assert machine.succeed(f"{browser} {public_url}/rss.xml") == "<rss/>\n"
+        for path in ("/", "/rss.xml/extra"):
+            assert "/static/img/pensive.webp" in machine.succeed(f"{browser} {public_url}{path}")
   '';
 }

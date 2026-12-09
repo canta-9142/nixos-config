@@ -3,11 +3,13 @@
 ## 構成
 
 - Caddyは`127.0.0.1:8080`でHTTPを待ち受け、`/srv/www/floating-gate/current`を配信する。
+- TunnelからのアクセスはCaddyの`127.0.0.1:8082`で受け、`/healthz`と`/rss.xml`だけを
+  配信元に直結する。他のパスは標準ポリシーのAnubis（`127.0.0.1:8083`）を経由する。
 - `releases/<commit SHA>`を公開単位とし、`.staging`で準備してから`current`をatomicに切り替える。
 - `GET /healthz`は`current/index.html`がある場合に`200` / `ok`、未配置・欠損時は`503`を返す。
   初期のダミーreleaseは作らない。このエンドポイントでCaddyと公開先の応答を確認する。
-- 既存のRyzen Tunnel `aa088497-b776-4cb2-989e-935dc02ed6b3`に
-  `floating-gate.com → http://127.0.0.1:8080`を追加する。DNSは別途切り替える。
+- 既存のRyzen Tunnel `aa088497-b776-4cb2-989e-935dc02ed6b3`は
+  `floating-gate.com → http://127.0.0.1:8082`へ転送する。
   Tunnelの起動は既存のForgejo移行完了マーカーと認証JSONに依存する。
 - `floating-gate`の`deploy.yml`は`main`のpushまたは手動実行で動作する。
   既存の`ryzen-web-build` Runnerで一度だけビルドし、その`dist`を公開する。
