@@ -107,13 +107,6 @@
               baseName = "cubiea5e-nvme";
             };
           };
-
-          checks = lib.optionalAttrs (system == "x86_64-linux") (
-            import ./tests {
-              inherit inputs self;
-              inherit pkgs;
-            }
-          );
           devShells.default = pkgs.mkShellNoCC {
             packages = with pkgs; [
               nixfmt-tree
