@@ -17,21 +17,19 @@ in
     "d ${siteRoot}/.staging 2770 site-deploy site-deploy -"
   ];
 
-  services.nginx = {
+  services.caddy = {
     enable = true;
-    recommendedOptimisation = true;
-    virtualHosts."floating-gate.com" = {
-      listen = [
-        {
-          addr = "127.0.0.1";
-          port = 8080;
+    virtualHosts."http://:8080" = {
+      listenAddresses = [ "127.0.0.1" ];
+      logFormat = "output stderr";
+      extraConfig = ''
+        root * ${siteRoot}/current
+        handle /healthz {
+          @ready file /index.html
+          respond @ready "ok${"\n"}" 200
+          respond 503
         }
-      ];
-      root = "${siteRoot}/current";
-      locations."= /healthz".extraConfig = ''
-        default_type text/plain;
-        if (!-f $document_root/index.html) { return 503; }
-        return 200 "ok\n";
+        file_server
       '';
     };
   };

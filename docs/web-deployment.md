@@ -2,10 +2,10 @@
 
 ## 構成
 
-- nginxは`127.0.0.1:8080`で待ち受け、`/srv/www/floating-gate/current`を配信する。
+- Caddyは`127.0.0.1:8080`でHTTPを待ち受け、`/srv/www/floating-gate/current`を配信する。
 - `releases/<commit SHA>`を公開単位とし、`.staging`で準備してから`current`をatomicに切り替える。
 - `GET /healthz`は`current/index.html`がある場合に`200` / `ok`、未配置・欠損時は`503`を返す。
-  初期のダミーreleaseは作らない。これは成果物の完全性検査ではなく、nginxと公開先の最低限の確認。
+  初期のダミーreleaseは作らない。このエンドポイントでCaddyと公開先の応答を確認する。
 - 既存のRyzen Tunnel `aa088497-b776-4cb2-989e-935dc02ed6b3`に
   `floating-gate.com → http://127.0.0.1:8080`を追加する。DNSは別途切り替える。
   Tunnelの起動は既存のForgejo移行完了マーカーと認証JSONに依存する。
@@ -38,7 +38,7 @@ nix shell --inputs-from ~/nixos-config \
   -c sh scripts/ci/test-deploy.sh
 ```
 
-VM試験はnginxの配信、未配置時の503、release切替、再起動後の維持を確認する。
+VM試験はCaddyの配信、未配置時の503、release切替、再起動後の維持を確認する。
 サイト側の試験はbubblewrap内の一時領域で実際の`deploy.sh`を実行し、
 公開・同一commit再実行・成果物欠損・SHA不一致・コピー途中とコピー失敗時の旧release維持・
 旧release整理を確認する。実サイトの`/srv`には書き込まない。
@@ -55,7 +55,7 @@ VM試験はnginxの配信、未配置時の503、release切替、再起動後の
      --target-host jinji@ryzen.home.arpa --ask-sudo-password
    ```
 
-2. RyzenでnginxとRunnerの起動を確認する。
+2. RyzenでCaddyとRunnerの起動を確認する。
    初回デプロイ前の`curl -i http://127.0.0.1:8080/healthz`は503が正常。
 3. サイトリポジトリの`deploy.yml`、`build.yml`、`test-deploy.sh`だけをレビューして
    `main`へ統合・pushする。既存の無関係な記事やlockfile変更を含めない。
@@ -80,7 +80,7 @@ Ryzenの初回デプロイと受入確認後、Cloudflareの`floating-gate.com`�
 Ryzen Tunnelの`aa088497-b776-4cb2-989e-935dc02ed6b3.cfargotunnel.com`へ変更する。
 変更前のROCK宛先を控える。ROCKのTunnel、nginx、既存releaseは残す。
 
-公開URLの本文と`/healthz`を確認し、Ryzenのnginxアクセスログにも到達が記録されることを確認する。
+公開URLの本文と`/healthz`を確認し、Ryzenの`journalctl -u caddy.service`でアクセスログを確認する。
 Cloudflare側でHTMLをキャッシュするルールがあれば、キャッシュを消して確認する。
 問題時はDNSを元のROCK Tunnelへ戻す。この時点ではROCKの内容は更新されないため、
 戻した場合はROCKに最後にデプロイされた内容になる。
@@ -139,7 +139,7 @@ DNS切替後の公開アクセスは利用者が確認済み。下記の失敗�
 `scripts/check-web-release.py`は読み取り専用の受入テスト。
 期待するcommit SHAと`index.html`のSHA-256を指定し、以下をassertする。
 
-- Ryzenの`current`、保存されたHTML、nginx経由のHTMLが期待値と一致する。
+- Ryzenの`current`、保存されたHTML、Caddy経由のHTMLが期待値と一致する。
 - Ryzenと公開URLの`/healthz`が正常応答し、本文が`ok`である。
 - 公開HTMLも同一内容である。Cloudflareがリクエストごとに挿入する
   `/cdn-cgi/content`の隠しリンクとchallenge scriptのみ除外し、残りはバイト単位で比較する。

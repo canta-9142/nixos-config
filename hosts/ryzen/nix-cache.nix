@@ -94,24 +94,18 @@ in
     };
   };
 
-  services.nginx = {
+  services.caddy = {
     enable = true;
-    virtualHosts."cache.floating-gate.com" = {
-      listen = [
-        {
-          addr = "127.0.0.1";
-          port = 8081;
-        }
-      ];
-      root = cacheRoot;
+    virtualHosts."http://:8081" = {
+      listenAddresses = [ "127.0.0.1" ];
+      logFormat = "output stderr";
       extraConfig = ''
-        autoindex off;
+        root * ${cacheRoot}
         # Negative responses must not outlive a later successful publication.
-        add_header Cache-Control "no-store" always;
-      '';
-      locations."/".extraConfig = ''
-        limit_except GET { deny all; }
-        try_files $uri =404;
+        header Cache-Control "no-store"
+        @write not method GET HEAD
+        respond @write 403
+        file_server
       '';
     };
   };

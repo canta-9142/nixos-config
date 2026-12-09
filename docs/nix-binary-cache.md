@@ -102,7 +102,7 @@ Ryzen自体が利用できない場合は、既存の手動ローカルビルド
 - 同じコミットの構成が、fish completionsを含めてキャッシュから取得されることを確認する。
 - 更新失敗時に更新コミットが公開されないこと、キャッシュ停止時のビルド手順を確認する。
 
-キャッシュはNix標準のファイルキャッシュをnginxで配信する。
+キャッシュはNix標準のファイルキャッシュをCaddyで配信する。
 実行時刻、ブランチ構成、ジョブの認証・権限は後述の構成で導入済み。
 retentionの期間と削除処理は後述の「キャッシュの保持とGC」に記載する。
 
@@ -137,7 +137,7 @@ SH
 ```
 
 秘密鍵の暗号化バックアップを別途保管する。紛失・漏洩時は新しい鍵を用意し、クライアントの信頼鍵を更新する。
-nginxとcloudflaredは秘密鍵を読む必要がない。
+Caddyとcloudflaredは秘密鍵を読む必要がない。
 
 ### 2. 小さな成果物の公開
 
@@ -168,7 +168,7 @@ Cloudflare DNSで`cache.floating-gate.com`を、このTunnelの
 curl --fail https://cache.floating-gate.com/nix-cache-info
 ```
 
-nginxはloopbackのみで待ち受け、GET/HEADのみ許可する。ディレクトリ一覧は公開しない。
+CaddyはloopbackでHTTPを待ち受け、GET/HEADのみ許可する。ディレクトリ一覧は公開しない。
 404のキャッシュが後の公開を妨げないよう`Cache-Control: no-store`を返す。
 Cloudflareでこのホストのキャッシュを強制する既存ルールがある場合は除外する。
 配信内容は公開情報となるため、秘密を含む成果物を公開しない。

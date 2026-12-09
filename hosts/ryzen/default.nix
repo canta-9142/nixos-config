@@ -26,6 +26,11 @@
     firewall.enable = true;
   };
 
+  services.caddy = {
+    enableReload = false;
+    globalConfig = "admin off";
+  };
+
   boot = {
     blacklistedKernelModules = [ "nouveau" ];
     binfmt.emulatedSystems = [ "aarch64-linux" ];

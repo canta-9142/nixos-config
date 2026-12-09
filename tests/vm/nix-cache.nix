@@ -35,7 +35,7 @@ pkgs.testers.runNixOSTest {
     import json
 
     start_all()
-    machine.wait_for_unit("nginx.service")
+    machine.wait_for_unit("caddy.service")
     machine.wait_for_open_port(8081)
     url = "http://127.0.0.1:8081"
     artifact = "${artifact}"
@@ -115,7 +115,7 @@ pkgs.testers.runNixOSTest {
         machine.succeed(f"nix-cache-publish {obsolete}")
         machine.succeed(f"nix copy --from {url} --to 'local?root=/tmp/republished-client' --option trusted-public-keys '{key}' {obsolete}")
     with subtest("unavailable cache permits a local build with fallback"):
-        machine.succeed("systemctl stop nginx")
+        machine.succeed("systemctl stop caddy")
         machine.succeed("nix-build --store 'local?root=/var/lib/fallback-client' --option substituters 'http://127.0.0.1:8081' --option fallback true --option connect-timeout 1 --option download-attempts 1 --option builders \"\" --option max-jobs 1 --option sandbox false --no-out-link --expr 'derivation { name = \"fallback-test\"; system = builtins.currentSystem; builder = \"/bin/sh\"; args = [ \"-c\" \"echo fallback > $out\" ]; }'")
   '';
 }
