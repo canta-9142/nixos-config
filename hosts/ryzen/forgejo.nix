@@ -99,6 +99,7 @@ in
     tunnels.${tunnelId} = {
       credentialsFile = "/var/lib/cloudflared/${tunnelId}.json";
       ingress = {
+        "git-ssh.floating-gate.com" = "ssh://127.0.0.1:2222";
         "git.floating-gate.com" = "http://127.0.0.1:3000";
         "ssh.floating-gate.com" = "ssh://127.0.0.1:22";
       };
