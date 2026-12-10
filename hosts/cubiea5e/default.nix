@@ -12,7 +12,38 @@
 
   networking = {
     hostName = "cubiea5e";
-    networkmanager.enable = true;
+    networkmanager = {
+      enable = true;
+      dispatcherScripts = [
+        {
+          source = "${
+            pkgs.writeShellApplication {
+              name = "cubiea5e-ethernet-leds";
+              runtimeInputs = [ pkgs.phytool ];
+              text = ''
+                case "$1:$2" in
+                  end0:up|end1:up) ;;
+                  *) exit 0 ;;
+                esac
+
+                phy_id="/sys/class/net/$1/phydev/phy_id"
+                [[ -r "$phy_id" && $(<"$phy_id") == 0x7b744412 ]] || exit 0
+
+                phy="$1/1"
+                page=$(phytool read "$phy/31")
+                trap 'phytool write "$phy/31" "$page" || exit 1' EXIT
+                phytool write "$phy/31" 0x0d04
+                leds=$(phytool read "$phy/16")
+
+                # MAE0621A LED1 (green): light at 10/100/1000 Mbps without activity blinking.
+                phytool write "$phy/16" "$(( (leds & ~0x0360) | 0x0160 ))"
+              '';
+            }
+          }/bin/cubiea5e-ethernet-leds";
+          type = "basic";
+        }
+      ];
+    };
   };
 
   programs.direnv.enable = true;
