@@ -409,5 +409,6 @@ sudo nixos-rebuild switch --flake /home/jinji/nixos-config#cubiea5e \
 
 起動後は`lsblk -f`、`ip -br address`、`lspci -nn`、`journalctl -b -k`で
 ルートFS・LAN・PCIeを確認し、`/sys/class/thermal/thermal_zone*/temp`で温度の変化も確認する。
-再起動動作は使用するTF-Aに依存する。PSCI reset未対応のTF-Aを使用する場合のみ、
-上流の`hardware.cubie-a5e.watchdog-reboot`を検討する（shutdown時に意図的にkernel panicさせる回避策）。
+PSCI `SYSTEM_RESET` 未対応のTF-A向けに、`hardware.cubie-a5e.watchdog-reboot`を有効にしている。
+上流のヘルパーは通常の電源オフでも動作し、シャットダウン処理中に意図的にカーネルパニックを起こして
+ウォッチドッグによるリセットを試みる。`SYSTEM_RESET` 対応のTF-Aに替えたら、この設定を無効にする。
