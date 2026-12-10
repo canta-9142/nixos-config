@@ -1,11 +1,7 @@
 { pkgs, ... }:
 {
   boot = {
-    # The remote builder must expose this persistent cache in its sandbox.
-    kernelPackages = import ../../lib/kernel-ccache {
-      inherit pkgs;
-      kernelPackages = pkgs.linuxPackages_latest;
-    };
+    kernelPackages = pkgs.linuxPackages_latest;
 
     kernelPatches = [
       {

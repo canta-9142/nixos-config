@@ -46,7 +46,7 @@ hosts/
   cubiea5e/               # board, cross kernel and initrd diagnostics
 modules/
   system/
-    nix/                  # Nix, cache client and build-machine ccache setup
+    nix/                  # Nix and binary cache client setup
     server/               # shared server policies and runner support
     desktop/              # system desktop configuration
     security/             # reusable security policies
@@ -62,7 +62,6 @@ users/jinji/
   server.nix              # additional server login key
   home.nix                # Home Manager entry point
 lib/
-  kernel-ccache/          # kernel build transformation and shared patch
   make-extlinux-image.nix
 scripts/                  # CI, cache operation and manual runtime probes
 tests/
@@ -197,23 +196,17 @@ Runtime settings take precedence over the Home Manager defaults, so GUI changes
 remain active after rebuilding. The file in this repository serves as the
 reproducible initial configuration and should be updated manually when needed.
 
-## Kernel compilation cache
+## Kernel builds
 
-Inspiron 5425, ROCK 3B and Cubie A5E share the kernel ccache setup in
-`lib/kernel-ccache/`. The ARM kernels are cross-compiled on x86_64 using their
-cross toolchain; the installed systems remain aarch64.
-
-Ryzen exposes `/srv/kernel/ccache` to its Nix build sandbox through
-`modules/system/nix/ccache.nix`. The three kernels share a 50 GB cache.
-A local build of these kernels also needs this module on its build machine.
-The source path and generated Kconfig C heading are kept stable to allow reuse
-across derivations without ignoring changes to configuration definitions.
+Inspiron 5425, ROCK 3B and Cubie A5E use the standard kernel build environment
+with their host-specific patches. The ARM kernels are cross-compiled on x86_64
+using their cross toolchain; the installed systems remain aarch64.
+Persistent compiler caching is disabled to reduce Ryzen's disk usage.
 
 ## Automated checks
 
-`tests/unit/` contains script regressions, Kconfig/ccache checks (native and ARM
-cross compilation), and the Cubie kernel/Device Tree checks. `tests/vm/` contains
-NixOS service integration tests. `tests/default.nix` registers both in the flake
+`tests/unit/` contains script regressions and the Cubie kernel/Device Tree checks.
+`tests/vm/` contains NixOS service integration tests. `tests/default.nix` registers both in the flake
 checks for x86_64 Linux. VM tests need KVM; the configured Ryzen builder provides it.
 The checks use disposable data and do not activate a host configuration.
 

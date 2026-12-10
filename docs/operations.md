@@ -7,10 +7,10 @@
 
 | ホスト | セレクター | 実行環境 | カーネルのビルド環境 |
 |---|---|---|---|
-| Inspiron 5425 | `inspiron5425` | x86_64-linux | x86_64-linux + ccache |
+| Inspiron 5425 | `inspiron5425` | x86_64-linux | x86_64-linux |
 | Ryzen | `ryzen` | x86_64-linux | x86_64-linux |
-| ROCK 3B | `rock3b` | aarch64-linux | x86_64-linux → aarch64-linux + ccache |
-| Cubie A5E | `cubiea5e` | aarch64-linux | x86_64-linux → aarch64-linux + ccache |
+| ROCK 3B | `rock3b` | aarch64-linux | x86_64-linux → aarch64-linux |
+| Cubie A5E | `cubiea5e` | aarch64-linux | x86_64-linux → aarch64-linux |
 
 ```console
 nix develop
@@ -24,10 +24,24 @@ nix build .#cubiea5e-image --out-link result-cubiea5e-image
 ```
 
 イメージは `rock3b-nvme.img`・`cubiea5e-nvme.img`。既存の U-Boot を利用する。
-ビルド・VM テストは実機へ設定を適用しない。ARM カーネルを実際にビルドする機械には
-`modules/system/nix/ccache.nix` が必要。Ryzen は既存の `/srv/kernel/ccache` を継続利用する。
+ビルド・VM テストは実機へ設定を適用しない。カーネルビルドでは ccache を使用しない。
 Inspiron の builder 登録も x86_64・aarch64 の両方を指定する。
 ARM のユーザーランド生成には Ryzen の既存の binfmt エミュレーションを使う。
+
+旧 ccache のデータは設定変更だけでは削除されない。旧構成のカーネルビルドが
+動いていない状態で、設定反映前に容量を回収する場合は、Nix sandbox が参照する
+空ディレクトリを残して中身を削除する。
+
+```console
+sudo find /srv/kernel/ccache -xdev -depth -mindepth 1 -delete
+```
+
+Ryzen に新設定を適用し、
+旧構成のカーネルビルドが動いていないことを確認した後、Ryzen で削除する。
+
+```console
+sudo rm -rf -- /srv/kernel/ccache
+```
 
 ## CI とキャッシュ
 

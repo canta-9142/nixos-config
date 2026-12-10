@@ -11,7 +11,6 @@
     ./web.nix
     ./nix-cache.nix
     ./nix-ci.nix
-    ../../modules/system/nix/ccache.nix
     ../../modules/system/server
     ../../modules/system/server/ssh.nix
     ../../modules/system/cloudflare-warp.nix
