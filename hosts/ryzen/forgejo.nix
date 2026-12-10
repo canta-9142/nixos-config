@@ -10,6 +10,32 @@ let
   # Locally managed tunnel: ryzen-homelab.
   # Never reuse the ROCK tunnel: it also carries the existing website and SSH.
   tunnelId = "aa088497-b776-4cb2-989e-935dc02ed6b3";
+  tunnelUnit = "cloudflared-tunnel-${tunnelId}";
+  cloudflared = config.services.cloudflared;
+  tunnel = cloudflared.tunnels.${tunnelId};
+  # The NixOS module keys ingress rules by hostname. The SSH path must precede
+  # the Web rule for the same hostname, so write the ordered ingress list here.
+  tunnelConfig = pkgs.writeText "cloudflared.yml" (
+    builtins.toJSON (
+      lib.filterAttrsRecursive (_: value: value != null && value != { }) {
+        tunnel = tunnelId;
+        credentials-file = "/run/credentials/${tunnelUnit}.service/credentials.json";
+        inherit (tunnel) originRequest warp-routing;
+        ingress = [
+          {
+            hostname = "git.floating-gate.com";
+            path = "^/ssh$";
+            service = "ssh://127.0.0.1:2222";
+          }
+        ]
+        ++ lib.mapAttrsToList (
+          hostname: route:
+          { inherit hostname; } // (if builtins.isString route then { service = route; } else route)
+        ) tunnel.ingress
+        ++ [ { service = tunnel.default; } ];
+      }
+    )
+  );
 in
 {
   services.forgejo = {
@@ -87,10 +113,13 @@ in
     forgejo-dump.unitConfig.ConditionPathExists = readyFile;
   }
   // lib.optionalAttrs (tunnelId != null) {
-    "cloudflared-tunnel-${tunnelId}".unitConfig.ConditionPathExists = [
-      readyFile
-      "/var/lib/cloudflared/${tunnelId}.json"
-    ];
+    ${tunnelUnit} = {
+      unitConfig.ConditionPathExists = [
+        readyFile
+        tunnel.credentialsFile
+      ];
+      serviceConfig.ExecStart = lib.mkForce "${lib.getExe cloudflared.package} tunnel --config=${tunnelConfig} --no-autoupdate run";
+    };
   };
   systemd.timers.forgejo-dump.unitConfig.ConditionPathExists = readyFile;
 
@@ -99,7 +128,6 @@ in
     tunnels.${tunnelId} = {
       credentialsFile = "/var/lib/cloudflared/${tunnelId}.json";
       ingress = {
-        "git-ssh.floating-gate.com" = "ssh://127.0.0.1:2222";
         "git.floating-gate.com" = "http://127.0.0.1:3000";
         "ssh.floating-gate.com" = "ssh://127.0.0.1:22";
       };
