@@ -25,6 +25,7 @@
     fd
     eza
     bat
+    libqalculate
 
     ghostty
 
