@@ -137,15 +137,20 @@
         nixosConfigurations = {
           ryzen = inputs.nixpkgs.lib.nixosSystem {
             system = "x86_64-linux";
+            specialArgs = { inherit inputs; };
             modules = [ ./hosts/ryzen ];
           };
           rock3b = inputs.nixpkgs.lib.nixosSystem {
             system = "aarch64-linux";
+            specialArgs = { inherit inputs; };
             modules = [ ./hosts/rock3b ];
           };
           cubiea5e = inputs.nixpkgs.lib.nixosSystem {
             system = "aarch64-linux";
-            specialArgs = { inherit (inputs) cubiea5e; };
+            specialArgs = {
+              inherit inputs;
+              inherit (inputs) cubiea5e;
+            };
             modules = [ ./hosts/cubiea5e ];
           };
 

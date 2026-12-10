@@ -1,5 +1,19 @@
+{ inputs, ... }:
 {
-  imports = [ ./nixos.nix ];
+  imports = [
+    ./nixos.nix
+    inputs.home-manager.nixosModules.home-manager
+  ];
+
+  home-manager = {
+    useGlobalPkgs = true;
+    useUserPackages = true;
+    users.jinji = {
+      imports = [ ../../modules/home/programs/git.nix ];
+      home.stateVersion = "26.05";
+    };
+  };
+
   users.users.jinji.openssh.authorizedKeys.keys = [
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILEPtrVcxLNcVNkdjM80No+IjJ9Viijp8O13mopAwaEX jinji@inspiron-5425"
   ];

@@ -8,9 +8,11 @@ _:
 
     settings = {
       user = {
-        name = "Kanta IMAI";
+        name = "canta-9142";
         email = "work@floating-gate.com";
       };
+
+      init.defaultBranch = "main";
 
       push.autoSetupRemote = true;
 
