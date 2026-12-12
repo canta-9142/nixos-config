@@ -32,6 +32,7 @@ let
     usage_report.reporting_enabled = false;
   };
   dashboard = import ./ci-dashboard.nix { inherit lib historyUrl; };
+  derivationsDashboard = import ./ci-derivations-dashboard.nix { inherit historyUrl; };
 in
 {
   systemd.services = {
@@ -145,6 +146,11 @@ in
           name = "Nix CI";
           type = "file";
           options.path = pkgs.writeTextDir "nix-ci.json" (builtins.toJSON dashboard);
+        }
+        {
+          name = "Nix CI derivations";
+          type = "file";
+          options.path = pkgs.writeTextDir "nix-ci-derivations.json" (builtins.toJSON derivationsDashboard);
         }
       ];
     };

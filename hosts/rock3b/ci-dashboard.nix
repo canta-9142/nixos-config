@@ -175,7 +175,7 @@ in
     {
       id = 4;
       title = "完了した CI と前回成功比";
-      description = "同じ Job の直近の成功と比較します。Run は今回のトレースを、前回比は今回と前回のトレースを開きます。";
+      description = "同じ Job の直近の成功と比較します。Run は今回のトレース、前回比は2つのトレース、Derivation は工程ごとの差分を開きます。";
       type = "table";
       gridPos = grid 0 9 24 15;
       datasource = history;
@@ -200,8 +200,10 @@ in
             (historyColumn "previous_run" "前回成功" "string")
             (historyColumn "previous_seconds" "前回の所要時間" "number")
             (historyColumn "delta_seconds" "前回比" "number")
+            (historyColumn "derivations" "Derivation" "string")
             (historyColumn "trace_url" "trace_url" "string")
             (historyColumn "comparison_url" "comparison_url" "string")
+            (historyColumn "derivation_url" "derivation_url" "string")
           ];
         }
       ];
@@ -210,6 +212,7 @@ in
         overrides = [
           (field "trace_url" { "custom.hidden" = true; })
           (field "comparison_url" { "custom.hidden" = true; })
+          (field "derivation_url" { "custom.hidden" = true; })
           (field "所要時間" { unit = "s"; })
           (field "前回の所要時間" { unit = "s"; })
           (field "Run / Attempt" {
@@ -226,6 +229,14 @@ in
               {
                 title = "今回と前回のトレースを比較する";
                 url = "\${__data.fields.comparison_url}";
+              }
+            ];
+          })
+          (field "Derivation" {
+            links = [
+              {
+                title = "この工程の derivation を比較する";
+                url = "\${__data.fields.derivation_url}";
               }
             ];
           })
