@@ -23,6 +23,7 @@ _:
       nsu = "nh os switch --update";
       nid = "nix develop";
       nif = "nix flake";
+      nifu = "nix flake update";
       nis = "nix shell";
       nisn = "nix shell nixpkgs#";
       mi = "micro";
