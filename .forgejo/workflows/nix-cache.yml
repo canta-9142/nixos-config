@@ -64,7 +64,7 @@ jobs:
 
       - name: Update, build, publish, verify, then push
         env:
-          CACHE_UPDATE_CORES: '8'
+          CACHE_UPDATE_CORES: '5'
           CACHE_UPDATE_TOKEN: ${{ github.token }}
           CACHE_UPDATE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
