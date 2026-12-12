@@ -65,6 +65,9 @@
 
     ghgrab.url = "github:abhixdd/ghgrab";
     ghgrab.inputs.nixpkgs.follows = "nixpkgs";
+
+    nix-exporter.url = "github:canta-9142/nix-exporter";
+    nix-exporter.inputs.nixpkgs.follows = "nixpkgs";
   };
 
   nixConfig = {

@@ -15,6 +15,7 @@ in
   imports = [
     inputs.sops-nix.nixosModules.sops
     ../../modules/system/server/node-exporter.nix
+    ./ci-monitoring.nix
   ];
 
   sops.secrets = lib.genAttrs [ "grafana_admin_password" "grafana_secret_key" ] (_: {
@@ -32,6 +33,13 @@ in
     scrapeConfigs = [
       {
         job_name = "node";
+        metric_relabel_configs = [
+          {
+            source_labels = [ "__name__" ];
+            regex = "nix_ci_.*";
+            action = "drop";
+          }
+        ];
         static_configs = [
           {
             targets = [ "127.0.0.1:${toString prometheus.exporters.node.port}" ];

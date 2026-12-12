@@ -5,6 +5,10 @@
   ...
 }:
 let
+  liveDirectory = "/run/nix-ci-metrics";
+  trace = pkgs.writeShellScriptBin "nix-ci-trace" ''
+    exec ${pkgs.python3}/bin/python3 ${../../scripts/nix-ci-trace.py} "$@"
+  '';
   update = pkgs.writeShellApplication {
     name = "nix-cache-update";
     runtimeInputs = with pkgs; [
@@ -16,6 +20,7 @@ let
     ];
     text = ''
       export CACHE_UPDATE_TARGETS_FILE=${../../scripts/nix-cache-targets}
+      export CACHE_UPDATE_TRACE_HELPER=${../../scripts/ci-trace.sh}
     ''
     + builtins.readFile ../../scripts/update-nix-cache.sh;
   };
@@ -38,6 +43,10 @@ in
   environment.systemPackages = [
     update
   ];
+  systemd.tmpfiles.rules = [ "d ${liveDirectory} 0755 nix-ci nix-ci 1d" ];
+  services.prometheus.exporters.node.extraFlags = [
+    "--collector.textfile.directory=${liveDirectory}"
+  ];
   users.groups.nix-ci = { };
   users.users.nix-ci = {
     isSystemUser = true;
@@ -57,6 +66,7 @@ in
       gitMinimal
       nodejs_22
       config.nix.package
+      trace
     ];
     settings = {
       server.connections.default.url = "http://192.168.11.101:3000";
@@ -73,6 +83,8 @@ in
     environment = {
       HOME = lib.mkForce "/var/lib/gitea-runner-nix/nix";
       NIX_REMOTE = "daemon";
+      NIX_CI_METRICS_DIR = liveDirectory;
+      NIX_CI_OTLP_ENDPOINT = "http://192.168.11.101:4318/v1/traces";
     };
     unitConfig.ConditionPathExists = [
       "/etc/forgejo-runner/nix.env"

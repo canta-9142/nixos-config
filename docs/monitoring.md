@@ -29,3 +29,13 @@ ROCK で Prometheus の API から収集状況も確認できる。
 ```console
 curl -fsS http://127.0.0.1:9090/api/v1/targets
 ```
+
+## Nix CI のビルドを確認する
+
+Grafana の **Nix CI** ダッシュボードに、Forgejo の `build-and-publish` と `update-lock` のビルド工程が出る。**実行中の CI** では run、job、計測中のコマンド、Nix/Lix が開始を報告した derivation と経過時間を確認できる。右側の **Ryzen の稼働ビルド数** は `nix-exporter` によるホスト全体の観測値。CI 以外からのビルドも含む。
+
+**完了した CI のトレース** の Span ID を開くと、`nix flake check`、`nix build`、署名済み出力の公開・検証と、観測できたビルド・ダウンロードのタイムラインを表示する。並列の処理は重なって表示される。CI の計測は checkout 完了後に始まる。導入前の run はダッシュボード上部の **Forgejo Actions** から確認できる。
+
+ライブ状態は Ryzen の Node Exporter 経由で5秒間隔で収集する。短い処理はトレースに記録されてもライブ一覧に出ない場合がある。トレースは Ryzen から ROCK の OTLP Collector へ送信し、Tempo のローカルストレージに7日間保存する。送信に失敗した場合は CI ログに `nix-ci-trace` の警告を出し、元のコマンドの終了結果を維持する。
+
+両ホストへの設定適用後、Forgejo で手動実行し、実行中の一覧に run が現れることと、終了後に同じ run のトレースが開けることを確認する。

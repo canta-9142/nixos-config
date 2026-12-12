@@ -1,6 +1,9 @@
 set +x
 set -euo pipefail
 
+# shellcheck source=/dev/null
+source "${CACHE_UPDATE_TRACE_HELPER:-$(dirname "${BASH_SOURCE[0]}")/ci-trace.sh}"
+
 : "${CACHE_UPDATE_TOKEN:?Run from the scheduled Actions job}"
 : "${CACHE_UPDATE_RUN_URL:?Missing workflow run URL}"
 repository=${CACHE_UPDATE_REPOSITORY:-jinji/nixos-config}
@@ -41,7 +44,7 @@ for attempt in 1 2 3; do
       before["$target"]=$path
     fi
   done
-  nix flake update --accept-flake-config
+  ci_trace nix 'nix flake update' nix flake update --accept-flake-config
   if ! git diff --quiet -- flake.lock; then
     git -c user.name=nix-cache-updater \
       -c user.email=nix-cache-updater@floating-gate.com \
@@ -49,15 +52,15 @@ for attempt in 1 2 3; do
   fi
   candidate=$(git rev-parse HEAD)
 
-  nix flake check --accept-flake-config --no-update-lock-file \
+  ci_trace nix 'nix flake check' nix flake check --accept-flake-config --no-update-lock-file \
     --max-jobs 1 --cores "$cores"
-  nix build --accept-flake-config --no-update-lock-file \
+  ci_trace nix 'nix build' nix build --accept-flake-config --no-update-lock-file \
     --max-jobs 2 --cores "$cores" --json --out-link result "$@" > build-results.json
   jq -er '[.[].outputs[]] | unique | .[]' build-results.json > build-paths.txt
   mapfile -t store_paths < build-paths.txt
-  sudo -n /run/current-system/sw/bin/nix-cache-publish --group "$group" "${store_paths[@]}"
+  ci_trace step 'Publish signed closures' sudo -n /run/current-system/sw/bin/nix-cache-publish --group "$group" "${store_paths[@]}"
   test -s "$public_key_file"
-  nix store verify --no-contents --recursive --sigs-needed 1 \
+  ci_trace nix 'nix store verify' nix store verify --no-contents --recursive --sigs-needed 1 \
     --store https://cache.floating-gate.com \
     --option trusted-public-keys "$(cat "$public_key_file")" "${store_paths[@]}"
 
