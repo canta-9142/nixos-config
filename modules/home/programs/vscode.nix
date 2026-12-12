@@ -6,16 +6,20 @@
 
 let
   # Keep the Nixpkgs binary patches when updating the Marketplace version.
-  cppTools = pkgs.vscode-extensions.ms-vscode.cpptools.overrideAttrs (finalAttrs: {
-    version = "1.35.6";
-    src = pkgs.vscode-utils.fetchVsixFromVscodeMarketplace {
-      inherit (finalAttrs) version;
-      publisher = "ms-vscode";
-      name = "cpptools";
-      arch = "linux-x64";
-      hash = "sha256-hYBS0ckg+USN6+szaVK18to9HGhMRBfegZIW0AmUL94=";
+  cppTools =
+    let
+      version = "1.35.6";
+    in
+    pkgs.vscode-extensions.ms-vscode.cpptools.overrideAttrs {
+      inherit version;
+      src = pkgs.vscode-utils.fetchVsixFromVscodeMarketplace {
+        inherit version;
+        publisher = "ms-vscode";
+        name = "cpptools";
+        arch = "linux-x64";
+        hash = "sha256-hYBS0ckg+USN6+szaVK18to9HGhMRBfegZIW0AmUL94=";
+      };
     };
-  });
 
   marketplaceExtensions = pkgs.vscode-utils.extensionsFromVscodeMarketplace [
     {
