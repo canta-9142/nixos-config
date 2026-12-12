@@ -59,7 +59,7 @@ in
       config.nix.package
     ];
     settings = {
-      server.connections.default.url = "http://127.0.0.1:3000";
+      server.connections.default.url = "http://192.168.11.101:3000";
       runner = {
         labels = [ "ryzen-nix-build:host" ];
         capacity = 1;
@@ -70,14 +70,11 @@ in
   };
 
   systemd.services.forgejo-runner-nix = {
-    after = [ "forgejo.service" ];
-    wants = [ "forgejo.service" ];
     environment = {
       HOME = lib.mkForce "/var/lib/gitea-runner-nix/nix";
       NIX_REMOTE = "daemon";
     };
     unitConfig.ConditionPathExists = [
-      "/srv/forgejo/.migration-ready"
       "/etc/forgejo-runner/nix.env"
       "/var/lib/nix-cache/signing-key"
     ];

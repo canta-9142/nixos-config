@@ -114,10 +114,7 @@ in
   }
   // lib.optionalAttrs (tunnelId != null) {
     ${tunnelUnit} = {
-      unitConfig.ConditionPathExists = [
-        readyFile
-        tunnel.credentialsFile
-      ];
+      unitConfig.ConditionPathExists = tunnel.credentialsFile;
       serviceConfig.ExecStart = lib.mkForce "${lib.getExe cloudflared.package} tunnel --config=${tunnelConfig} --no-autoupdate run";
     };
   };

@@ -9,6 +9,7 @@
     ./ethernet-leds.nix
     ./boot.nix
     ./networking.nix
+    ./forgejo.nix
     ../../modules/system/server
     ../../modules/system/server/ssh.nix
     ../../modules/system/cloudflare-warp.nix
