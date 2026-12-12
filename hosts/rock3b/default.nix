@@ -10,6 +10,7 @@
     ./boot.nix
     ./networking.nix
     ./forgejo.nix
+    ./monitoring.nix
     ../../modules/system/server
     ../../modules/system/server/ssh.nix
     ../../modules/system/cloudflare-warp.nix

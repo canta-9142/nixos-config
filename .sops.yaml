@@ -1,3 +1,5 @@
 creation_rules:
+  - path_regex: ^secrets/rock3b-grafana\.yaml$
+    age: age1wmhca3pnn4r8nx76tv9sxdmjtjw4naldn84nmjzcuwyyf5rmcy4scv9zsd,age10r3267mye8raw6agdhwkpju25lqem0zp7gwe0pau7cth7ekkv5hqs4yvr9
   - path_regex: ^secrets/.*\.yaml$
     age: age1wmhca3pnn4r8nx76tv9sxdmjtjw4naldn84nmjzcuwyyf5rmcy4scv9zsd

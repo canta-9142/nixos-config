@@ -6,6 +6,7 @@
 }:
 let
   cfg = config.services.forgejo;
+  grafana = config.services.grafana.settings.server;
   readyFile = "${cfg.stateDir}/.migration-ready";
   tunnelId = "e2916b65-6ee7-469d-bf6f-3964ec1d544a";
   tunnelUnit = "cloudflared-tunnel-${tunnelId}";
@@ -24,6 +25,10 @@ let
         {
           hostname = "git.floating-gate.com";
           service = "http://127.0.0.1:3000";
+        }
+        {
+          hostname = grafana.domain;
+          service = "http://${grafana.http_addr}:${toString grafana.http_port}";
         }
         { service = "http_status:404"; }
       ];

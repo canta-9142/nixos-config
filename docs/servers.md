@@ -7,6 +7,7 @@
 - [Cubie A5E の NVMe 構成・起動準備](cubiea5e.md)
 - [Ryzen SSD・RAID 復旧](ryzen-storage-recovery.md)
 - [Immich の運用](immich.md)
+- [Grafana・Prometheus の運用](monitoring.md)
 - [リモートビルダー](nix-remote-builder.md)
 - [Binary Cache の導入記録](nix-binary-cache.md)
 - [Forgejo の移行記録](forgejo-migration.md)
