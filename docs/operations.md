@@ -46,7 +46,8 @@ sudo rm -rf -- /srv/kernel/ccache
 ## CI とキャッシュ
 
 `.forgejo/workflows/nix-cache.yml` の一つのワークフローで全ホストを扱う。
-ビルド対象の正本は `scripts/nix-cache-targets`（4台の system closure と2種類のイメージ）。
+ビルド対象の正本は `scripts/nix-cache-targets`（4台の system closure）。
+rock3b と cubiea5e のディスクイメージは、初回セットアップや復旧時にこのページのビルドコマンドで生成する。
 公開鍵は `modules/system/nix/cache.pub`。既存の laptop・server の鍵が同じことを確認して統合した。
 
 - main への push: checks → 全対象ビルド → 署名公開 → 公開キャッシュの署名検証。
