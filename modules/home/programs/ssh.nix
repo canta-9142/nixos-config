@@ -9,17 +9,25 @@ _:
       "github.com" = {
         Hostname = "github.com";
         User = "git";
-        IdentityFile = "/run/secrets/ssh_private_key";
-        IdentitiesOnly = true;
       };
 
       "*.home.arpa" = {
         User = "jinji";
-        IdentityFile = "/run/secrets/ssh_private_key";
-        IdentitiesOnly = true;
+      };
+
+      "ssh.floating-gate.com" = {
+        User = "jinji";
+        ProxyCommand = "cloudflared access ssh --hostname %h";
+      };
+
+      "git.floating-gate.com" = {
+        User = "git";
+        ProxyCommand = "cloudflared access ssh --hostname https://git.floating-gate.com/ssh";
       };
 
       "*" = {
+        IdentityFile = "/run/secrets/ssh_private_key";
+        IdentitiesOnly = true;
         SetEnv = {
           TERM = "xterm-256color";
         };
