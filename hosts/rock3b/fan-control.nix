@@ -49,7 +49,10 @@ let
       # Keep the fan at full speed until the first valid temperature reading.
       full_speed
 
+      thresholds=(45000 50000 60000 70000)
+      percentages=(0 30 50 70 100)
       state=-1
+      next_state=0
       while true; do
         temperature="$(< "$thermal_zone/temp")"
 
@@ -58,54 +61,18 @@ let
           exit 1
         fi
 
-        case "$state" in
-          -1|0)
-            if (( temperature >= 70000 )); then
-              next_state=3
-            elif (( temperature >= 60000 )); then
-              next_state=2
-            elif (( temperature >= 50000 )); then
-              next_state=1
-            else
-              next_state=0
-            fi
-            ;;
-          1)
-            if (( temperature >= 70000 )); then
-              next_state=3
-            elif (( temperature >= 60000 )); then
-              next_state=2
-            elif (( temperature < 48000 )); then
-              next_state=0
-            else
-              next_state=1
-            fi
-            ;;
-          2)
-            if (( temperature >= 70000 )); then
-              next_state=3
-            elif (( temperature < 58000 )); then
-              next_state=1
-            else
-              next_state=2
-            fi
-            ;;
-          3)
-            if (( temperature < 68000 )); then
-              next_state=2
-            else
-              next_state=3
-            fi
-            ;;
-        esac
+        # Step down one level at a time, with 2 C of hysteresis.
+        if (( state > 0 && temperature < thresholds[state - 1] - 2000 )); then
+          next_state=$((state - 1))
+        else
+          while (( next_state < ''${#thresholds[@]} && temperature >= thresholds[next_state] )); do
+            next_state=$((next_state + 1))
+          done
+        fi
 
         if (( next_state != state )); then
-          case "$next_state" in
-            0) pwm=0; percent=0 ;;
-            1) pwm=115; percent=45 ;;
-            2) pwm=179; percent=70 ;;
-            3) pwm=255; percent=100 ;;
-          esac
+          percent="''${percentages[next_state]}"
+          pwm=$(( (percent * 255 + 50) / 100 ))
 
           printf '%s\n' "$pwm" > "$pwm_path"
           echo "CPU $((temperature / 1000)) C: fan $percent% (state $next_state)"
