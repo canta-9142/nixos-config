@@ -37,6 +37,23 @@ let
       unit = "percent";
     }
     {
+      title = "CPU temperature";
+      expr = ''
+        max by (instance) (
+          node_thermal_zone_temp{job="node",instance="rock3b",type="cpu-thermal"}
+          or
+          (
+            node_hwmon_temp_celsius{job="node",instance="ryzen"}
+            and on (instance, chip)
+              node_hwmon_chip_names{job="node",instance="ryzen",chip_name="k10temp"}
+            and on (instance, chip, sensor)
+              node_hwmon_sensor_label{job="node",instance="ryzen",label=~"(?i)tctl"}
+          )
+        )
+      '';
+      unit = "celsius";
+    }
+    {
       title = "Filesystem space available";
       expr = ''node_filesystem_avail_bytes{job="node",fstype=~"ext4|xfs|btrfs|zfs"}'';
       legend = "{{instance}} {{mountpoint}}";
@@ -53,23 +70,6 @@ let
       expr = ''rate(node_network_receive_bytes_total{job="node",device!="lo"}[5m]) + rate(node_network_transmit_bytes_total{job="node",device!="lo"}[5m])'';
       legend = "{{instance}} {{device}}";
       unit = "Bps";
-    }
-    {
-      title = "CPU temperature";
-      expr = ''
-        max by (instance) (
-          node_thermal_zone_temp{job="node",instance="rock3b",type="cpu-thermal"}
-          or
-          (
-            node_hwmon_temp_celsius{job="node",instance="ryzen"}
-            and on (instance, chip)
-              node_hwmon_chip_names{job="node",instance="ryzen",chip_name="k10temp"}
-            and on (instance, chip, sensor)
-              node_hwmon_sensor_label{job="node",instance="ryzen",label=~"(?i)tctl"}
-          )
-        )
-      '';
-      unit = "celsius";
     }
   ];
 in
