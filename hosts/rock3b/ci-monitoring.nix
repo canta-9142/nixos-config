@@ -1,6 +1,9 @@
 { lib, pkgs, ... }:
 let
-  traceRetention = "168h";
+  retentionDays = 7;
+  traceRetention = "${toString (retentionDays * 24)}h";
+  historyPort = 3210;
+  historyUrl = "http://127.0.0.1:${toString historyPort}";
   tempoConfig = (pkgs.formats.yaml { }).generate "tempo-ci.yaml" {
     server = {
       http_listen_address = "127.0.0.1";
@@ -28,18 +31,37 @@ let
     backend_worker.compaction.block_retention = traceRetention;
     usage_report.reporting_enabled = false;
   };
-  dashboard = import ./ci-dashboard.nix { inherit lib; };
+  dashboard = import ./ci-dashboard.nix { inherit lib historyUrl; };
 in
 {
-  systemd.services.tempo = {
-    description = "Grafana Tempo for Nix CI traces";
-    wantedBy = [ "multi-user.target" ];
-    serviceConfig = {
-      ExecStart = "${pkgs.tempo}/bin/tempo -target=all -config.file=${tempoConfig}";
-      DynamicUser = true;
-      StateDirectory = "tempo";
-      WorkingDirectory = "/var/lib/tempo";
-      Restart = "on-failure";
+  systemd.services = {
+    tempo = {
+      description = "Grafana Tempo for Nix CI traces";
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig = {
+        ExecStart = "${pkgs.tempo}/bin/tempo -target=all -config.file=${tempoConfig}";
+        DynamicUser = true;
+        StateDirectory = "tempo";
+        WorkingDirectory = "/var/lib/tempo";
+        Restart = "on-failure";
+      };
+    };
+
+    nix-ci-history = {
+      description = "Compare Nix CI run durations from Tempo";
+      wantedBy = [ "multi-user.target" ];
+      after = [ "tempo.service" ];
+      serviceConfig = {
+        ExecStart = "${pkgs.python3}/bin/python3 ${../../scripts/nix-ci-history.py} --port ${toString historyPort} --tempo-url http://127.0.0.1:3200 --retention-days ${toString retentionDays}";
+        DynamicUser = true;
+        Restart = "on-failure";
+      };
+    };
+
+    opentelemetry-collector = {
+      after = [ "network-online.target" ];
+      wants = [ "network-online.target" ];
+      serviceConfig.RestartSec = 5;
     };
   };
 
@@ -96,6 +118,7 @@ in
     grafana.declarativePlugins = [
       pkgs.grafanaPlugins.prometheus
       pkgs.grafanaPlugins.tempo
+      pkgs.grafanaPlugins.yesoreyeram-infinity-datasource
     ];
 
     grafana.provision = {
@@ -108,6 +131,14 @@ in
           url = "http://127.0.0.1:3200";
           editable = false;
         }
+        {
+          name = "Nix CI history";
+          uid = "nix-ci-history";
+          type = "yesoreyeram-infinity-datasource";
+          access = "proxy";
+          editable = false;
+          jsonData.allowedHosts = [ historyUrl ];
+        }
       ];
       dashboards.settings.providers = [
         {
@@ -117,12 +148,6 @@ in
         }
       ];
     };
-  };
-
-  systemd.services.opentelemetry-collector = {
-    after = [ "network-online.target" ];
-    wants = [ "network-online.target" ];
-    serviceConfig.RestartSec = 5;
   };
 
   networking.firewall.extraInputRules = ''

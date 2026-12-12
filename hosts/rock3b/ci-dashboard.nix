@@ -1,12 +1,12 @@
-{ lib }:
+{ lib, historyUrl }:
 let
   prometheus = {
     type = "prometheus";
     uid = "prometheus";
   };
-  tempo = {
-    type = "tempo";
-    uid = "tempo";
+  history = {
+    type = "yesoreyeram-infinity-datasource";
+    uid = "nix-ci-history";
   };
   prometheusQuery = expr: {
     refId = "A";
@@ -23,6 +23,7 @@ let
     };
     properties = lib.mapAttrsToList (id: value: { inherit id value; }) properties;
   };
+  historyColumn = selector: text: type: { inherit selector text type; };
   grid = x: y: w: h: {
     inherit
       x
@@ -173,24 +174,63 @@ in
     }
     {
       id = 4;
-      title = "完了した CI のトレース";
-      description = "Span ID を開くと、各工程と derivation の所要時間をタイムラインで確認できます。";
+      title = "完了した CI と前回成功比";
+      description = "同じ Job の直近の成功と比較します。Run は今回のトレースを、前回比は今回と前回のトレースを開きます。";
       type = "table";
       gridPos = grid 0 9 24 15;
-      datasource = tempo;
+      datasource = history;
       targets = [
         {
           refId = "A";
-          datasource = tempo;
-          queryType = "traceql";
-          tableType = "spans";
-          query = ''
-            { resource.service.name = "nix-cache-ci" && span.ci.scope = "job" }
-            | select(span.ci.run_number, span.ci.result, span.ci.commit, span.ci.attempt)
-          '';
-          limit = 50;
+          datasource = history;
+          type = "json";
+          source = "url";
+          parser = "backend";
+          format = "table";
+          url = "${historyUrl}/api/ci-history?from=\${__from}&to=\${__to}";
+          root_selector = "rows";
+          columns = [
+            (historyColumn "started" "開始時刻" "timestamp_epoch_ms")
+            (historyColumn "run" "Run / Attempt" "string")
+            (historyColumn "job" "Job" "string")
+            (historyColumn "commit" "Commit" "string")
+            (historyColumn "result" "結果" "string")
+            (historyColumn "phase" "工程" "string")
+            (historyColumn "seconds" "所要時間" "number")
+            (historyColumn "previous_run" "前回成功" "string")
+            (historyColumn "previous_seconds" "前回の所要時間" "number")
+            (historyColumn "delta_seconds" "前回比" "number")
+            (historyColumn "trace_url" "trace_url" "string")
+            (historyColumn "comparison_url" "comparison_url" "string")
+          ];
         }
       ];
+      fieldConfig = {
+        defaults.noValue = "—";
+        overrides = [
+          (field "trace_url" { "custom.hidden" = true; })
+          (field "comparison_url" { "custom.hidden" = true; })
+          (field "所要時間" { unit = "s"; })
+          (field "前回の所要時間" { unit = "s"; })
+          (field "Run / Attempt" {
+            links = [
+              {
+                title = "今回のトレースを開く";
+                url = "\${__data.fields.trace_url}";
+              }
+            ];
+          })
+          (field "前回比" {
+            unit = "s";
+            links = [
+              {
+                title = "今回と前回のトレースを比較する";
+                url = "\${__data.fields.comparison_url}";
+              }
+            ];
+          })
+        ];
+      };
     }
   ];
 }
