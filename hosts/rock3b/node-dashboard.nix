@@ -54,6 +54,23 @@ let
       legend = "{{instance}} {{device}}";
       unit = "Bps";
     }
+    {
+      title = "CPU temperature";
+      expr = ''
+        max by (instance) (
+          node_thermal_zone_temp{job="node",instance="rock3b",type="cpu-thermal"}
+          or
+          (
+            node_hwmon_temp_celsius{job="node",instance="ryzen"}
+            and on (instance, chip)
+              node_hwmon_chip_names{job="node",instance="ryzen",chip_name="k10temp"}
+            and on (instance, chip, sensor)
+              node_hwmon_sensor_label{job="node",instance="ryzen",label=~"(?i)tctl"}
+          )
+        )
+      '';
+      unit = "celsius";
+    }
   ];
 in
 {
