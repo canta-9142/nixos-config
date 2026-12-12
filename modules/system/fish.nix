@@ -26,6 +26,8 @@ _:
       nifu = "nix flake update";
       nis = "nix shell";
       nisn = "nix shell nixpkgs#";
+      nir = "nix run";
+      nirn = "nix run nixpkgs#";
       mi = "micro";
       g = "git";
       ga = "git add";
