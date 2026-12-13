@@ -1,8 +1,8 @@
 # ROCK 3B のノード監視
 
-ROCK 3B の Prometheus が `rock3b` と `ryzen` の Node Exporter を30秒間隔で収集する。時系列は ROCK の NVMe に保存し、保持期間は15日、TSDB の保持サイズの上限は2 GBとする。
+ROCK 3B の Prometheus が `rock3b`、`ryzen`、`cubiea5e` の Node Exporter を30秒間隔で収集する。時系列は ROCK の NVMe に保存し、保持期間は15日、TSDB の保持サイズの上限は2 GBとする。
 
-ROCK 上の Exporter はループバック経由で収集する。Ryzen の `192.168.11.201:9100` は、LAN 側の `enp39s0` で ROCK の `192.168.11.101` からの接続を許可する。この2台の LAN アドレスを変更するときは、両ホストの監視設定を更新する。
+ROCK 上の Exporter はループバック経由で収集する。Ryzen の `192.168.11.201:9100` と Cubie の `192.168.11.103:9100` は、ROCK の `192.168.11.101` からの接続を許可する。Ryzen の許可ルールは LAN 側の `enp39s0` に限定する。LAN アドレスを変更するときは、該当する収集先とファイアウォールの設定を更新する。
 
 ## Grafana を開く
 
@@ -12,7 +12,7 @@ ROCK 上の Exporter はループバック経由で収集する。Ryzen の `192
 cloudflared tunnel route dns rock3b-homelab telem.floating-gate.com
 ```
 
-両ホストに設定を適用した後、ブラウザーで [Grafana](https://telem.floating-gate.com/) を開き、`admin` でログインする。初期パスワードを取り出すには、SOPS の復号鍵がある Wayland セッションで次を実行する。
+3台に設定を適用した後、ブラウザーで [Grafana](https://telem.floating-gate.com/) を開き、`admin` でログインする。初期パスワードを取り出すには、SOPS の復号鍵がある Wayland セッションで次を実行する。
 
 ```console
 nix develop -c sops decrypt --extract '["grafana_admin_password"]' secrets/rock3b-grafana.yaml | wl-copy --trim-newline
@@ -22,7 +22,7 @@ Grafana は初回起動時にこのパスワードで管理者を作成する。
 
 ## 収集を確認する
 
-Grafana で **Node overview** を開き、`rock3b` と `ryzen` が両方 **Up** になることを確認する。詳細は Explore で `up{job="node"}` を実行する。
+Grafana で **Node overview** を開き、`rock3b`、`ryzen`、`cubiea5e` がすべて **Up** になることを確認する。詳細は Explore で `up{job="node"}` を実行する。
 
 ROCK で Prometheus の API から収集状況も確認できる。
 

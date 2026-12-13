@@ -6,6 +6,7 @@
     ./kernel.nix
     ./initrd-debug.nix
     ./initrd-nvme.nix
+    ./monitoring.nix
     ../../modules/system/server
     ../../modules/system/cloudflare-warp.nix
   ];

@@ -49,6 +49,10 @@ in
             targets = [ "192.168.11.201:9100" ];
             labels.instance = "ryzen";
           }
+          {
+            targets = [ "192.168.11.103:9100" ];
+            labels.instance = "cubiea5e";
+          }
         ];
       }
     ];
