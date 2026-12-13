@@ -46,6 +46,16 @@
     };
   };
 
+  systemd.network.links."10-cubie-end1" = {
+    matchConfig.Path = "platform-4510000.ethernet";
+    linkConfig = {
+      NamePolicy = "keep kernel database onboard slot path";
+      AlternativeNamesPolicy = "database onboard slot path mac";
+      MACAddressPolicy = "none";
+      MACAddress = "9e:28:93:3c:f6:73";
+    };
+  };
+
   programs.direnv.enable = true;
   environment = {
     sessionVariables.NH_OS_FLAKE = "/home/jinji/nixos-config#cubiea5e";
