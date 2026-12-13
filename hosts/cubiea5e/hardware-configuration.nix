@@ -17,8 +17,6 @@
       combophy = "pcie";
       watchdog-reboot = true;
     };
-    # Use wired Ethernet; avoid the out-of-tree WiFi/Bluetooth driver.
-    aic8800.enable = lib.mkForce false;
     deviceTree = {
       enable = true;
       name = "allwinner/sun55i-a527-cubie-a5e.dtb";
