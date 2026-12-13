@@ -50,6 +50,7 @@ in
           datasource = history;
           type = "json";
           source = "url";
+          url_options.method = "GET";
           parser = "backend";
           format = "table";
           url = "${historyUrl}/api/ci-derivations?trace=\${trace}&phase=\${phase}";
