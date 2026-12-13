@@ -24,18 +24,13 @@ USB 2.0は使用可能。HDMIによるコンソールは前提にしない。
 
 ## 検証・イメージ生成
 
+[共通の検証手順](operations.md#構成とビルド)で設定を評価してから、NVMe用イメージをビルドする。
+
 ```sh
-nix develop
-statix check .
-deadnix --fail .
-nix flake check --no-build
-nix build --no-link .#checks.x86_64-linux.cubiea5e
 nix build .#cubiea5e-image --out-link result-cubiea5e-image
 ```
 
-`cubiea5e`のcheckは、カーネルと設定生成のビルド先がx86_64、出力先とユーザーランドがaarch64であること、
-実際に使用するカーネルへのパッチ適用、Device TreeとSPI NOR overlayのコンパイル・結合、
-PCIeの有効化を確認する。実機の起動確認は別途必要。
+イメージのビルド後、実機でNVMeから起動できることを確認する。
 カーネルの生成にはx86_64ビルダーが必要。その他のaarch64ビルドには、
 aarch64のネイティブ環境、リモートビルダー、またはbinfmtが必要。
 既定ビルダーがx86_64専用かつ`max-jobs = 0`なら、binfmtが有効なホストで次を使用する。
@@ -56,7 +51,8 @@ Nixストアとsystemプロファイルを含む。U-Bootは含めない。
 
 ## 初回起動後
 
-現在の構成では、`initrd-pcie-gen1.service`がPCI列挙後、モジュール読み込み・udev
+`initrd-nvme.nix`で起動時のGen1切り替えとPCIe設定の復旧を構成する。
+`initrd-pcie-gen1.service`がPCI列挙後、モジュール読み込み・udev
 coldplug・ルートFSのマウントより前に、確認済みのNVMeをGen1へ切り替える。
 DTBの`max-link-speed`は変更せず、Target Link Speedの変更とRetrain Linkを使う。
 Cubie A5E・SSSTC `1e95:1007`・既知のPCI設定を確認し、すでにドライバがバインドされた
@@ -389,7 +385,7 @@ USBメモリを挿してCubieを2〜3分動かした後、電源を切ってPC�
 この保存先UUIDとサービスは診断用のため、切り分け後に削除する。
 
 診断用の`clk_ignore_unused pd_ignore_unused`で、ブートローダーが有効にした未使用クロック・
-電源ドメインの自動停止を抑える。切り分け後は`initrd-debug.nix`の該当パラメーターを削除する。
+電源ドメインの自動停止を抑える。切り分け後は`initrd-nvme.nix`の該当パラメーターを見直す。
 NVMe上だけで試す場合は`/boot/extlinux/extlinux.conf`の`APPEND`行に追加でき、
 カーネルの再ビルドは不要。直接変更する前のバックアップは`extlinux.conf.before-clock-debug`。
 

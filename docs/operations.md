@@ -17,14 +17,15 @@ nix develop
 nix fmt
 statix check .
 deadnix --fail .
-nix flake check
+nix flake check --no-build --all-systems
 nix build .#nixosConfigurations.ryzen.config.system.build.toplevel
 nix build .#rock3b-image --out-link result-rock3b-image
 nix build .#cubiea5e-image --out-link result-cubiea5e-image
 ```
 
 イメージは `rock3b-nvme.img`・`cubiea5e-nvme.img`。既存の U-Boot を利用する。
-ビルド・VM テストは実機へ設定を適用しない。カーネルビルドでは ccache を使用しない。
+評価とビルドは実機への適用とは独立している。サービスの動作確認は各ホストの手順に従う。
+カーネルビルドでは ccache を使用しない。
 Inspiron の builder 登録も x86_64・aarch64 の両方を指定する。
 ARM のユーザーランド生成には Ryzen の既存の binfmt エミュレーションを使う。
 
@@ -50,8 +51,8 @@ sudo rm -rf -- /srv/kernel/ccache
 rock3b と cubiea5e のディスクイメージは、初回セットアップや復旧時にこのページのビルドコマンドで生成する。
 公開鍵は `modules/system/nix/cache.pub`。既存の laptop・server の鍵が同じことを確認して統合した。
 
-- main への push: checks → 全対象ビルド → 署名公開 → 公開キャッシュの署名検証。
-- JST 03:00 / 15:00 または手動 `update_lock`: lock 更新 → checks → 全対象ビルド → 署名公開・検証 → lock の push。
+- main への push は、flake 評価 → 全対象ビルド → 署名公開 → 公開キャッシュの署名検証の順で実行する。
+- JST 03:00 / 15:00 または手動の `update_lock` では、lock 更新 → flake 評価 → 全対象ビルド → 署名公開・検証 → lock の push の順で実行する。
 - main が進んだ場合は、新しい main を元に最大3回やり直す。未検証の lock は push しない。
 
 どちらの CI ジョブも、`nix flake check` と `nix build` を `--max-jobs 3 --cores 5` で実行する。
@@ -64,7 +65,7 @@ runner は既存の `ryzen-nix-build` を継続利用する。登録ファイル
 
 ## 実機への移行（別途、利用者が行う作業）
 
-1. 統合後の変更をレビューし、ビルドと checks を確認して正本へ push する。
+1. 統合後の変更をレビューし、flake 評価とビルドを確認して正本へ push する。
 2. 旧 `servers-config` 側の定期 CI を停止する。両方の lock 更新を並行運用しない。
 3. 各サーバーに統合リポジトリを `~/nixos-config` として準備する。
 4. Ryzen を適用する場合は `nix develop -c deploy .#ryzen` を使う。

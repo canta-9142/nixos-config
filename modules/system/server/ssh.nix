@@ -1,10 +1,11 @@
-_: {
+{ lib, ... }:
+{
   imports = [ ../ssh.nix ];
 
   services.openssh = {
     openFirewall = false;
     settings = {
-      AllowUsers = [
+      AllowUsers = lib.mkBefore [
         "rock"
       ];
     };

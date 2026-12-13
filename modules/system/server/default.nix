@@ -5,6 +5,7 @@
     ../cli.nix
     ../fish.nix
     ../nix/cache-client.nix
+    ./ssh.nix
   ];
 
   time.timeZone = "Asia/Tokyo";

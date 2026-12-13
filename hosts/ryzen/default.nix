@@ -13,7 +13,6 @@
     ./nix-ci.nix
     ./monitoring.nix
     ../../modules/system/server
-    ../../modules/system/server/ssh.nix
     ../../modules/system/cloudflare-warp.nix
     ../../modules/system/server/maintenance.nix
     ./nix-builder.nix

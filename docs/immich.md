@@ -24,18 +24,7 @@ PostgreSQL・Redisはローカル接続を使い、外部へポートを開け�
 
 ## 検証・適用
 
-```sh
-nix develop
-nix fmt
-statix check .
-deadnix --fail .
-nix build .#checks.x86_64-linux.immich
-nix build .#nixosConfigurations.ryzen.config.system.build.toplevel
-```
-
-VM試験では、起動・保存先の所有権・管理者作成・DB dump・手動バックアップからの復旧と、
-自宅LAN・Meshそれぞれの許可された経路だけが通ることを確認する。
-LANのインターフェース・送信元・宛先の制限も試験する。実際のCloudflareには接続しない。
+[共通の検証手順](operations.md#構成とビルド)で設定を評価し、Ryzenの構成をビルドする。
 
 実機で空き容量を確認してから、Ryzen上で適用する。
 
@@ -46,6 +35,8 @@ sudo nixos-rebuild switch --flake .#ryzen
 systemctl status immich-server immich-machine-learning postgresql redis-immich
 curl -fsS http://127.0.0.1:2283/api/server/ping
 ```
+
+起動後に保存先の所有権と、自宅LAN・Meshそれぞれからの接続を確認する。
 
 設定をビルド・コミットするだけでは、実機には適用されない。
 

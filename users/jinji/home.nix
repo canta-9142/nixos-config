@@ -25,5 +25,8 @@ _:
     stateVersion = "26.05";
   };
 
-  programs.home-manager.enable = true;
+  programs = {
+    home-manager.enable = true;
+    micro.package = null; # Installed by the system CLI module.
+  };
 }

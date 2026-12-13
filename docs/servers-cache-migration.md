@@ -1,6 +1,6 @@
 # servers-configのキャッシュ移行
 
-> Historical migration record. Current layout and operations: [repository guide](../README.md).
+> 旧 `servers-config` の移行時の記録。統合後の検証・CI・更新時刻は [現行の運用手順](operations.md) を参照。
 
 Forgejoの正本は`ssh://git@ryzen.home.arpa:2222/jinji/servers-config.git`。
 ローカルの`origin`をForgejoへ切り替え、GitHubは`github` remoteとして残す。
@@ -136,7 +136,7 @@ ROCK 3BとCubie A5Eはまだ停止中のため、実機での取得確認は起�
 ノートPCからaarch64のビルドもRyzenへ委譲する場合は、`nixos-config`側のbuilder宣言にも
 `aarch64-linux`を追加する。これはキャッシュ取得だけなら不要。
 
-## 手順7: 毎朝6時のlock更新
+## 手順7: 移行時のlock更新
 
 `nix-cache.yml`の`update-lock`ジョブを毎日06:00（日本時間）に実行する。
 Forgejoのcronは既定でUTCのため、指定は`0 21 * * *`。

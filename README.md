@@ -64,9 +64,6 @@ users/jinji/
 lib/
   make-extlinux-image.nix
 scripts/                  # CI, cache operation and manual runtime probes
-tests/
-  unit/                   # script, kernel and Device Tree regression checks
-  vm/                     # NixOS service integration tests
 docs/                     # operation, recovery and historical migration records
 overlays/desktop.nix      # overlays applied only to the desktop host
 assets/                   # shared wallpapers and images
@@ -78,14 +75,7 @@ Hostnames, directories and flake selectors agree: `.#inspiron5425`, `.#ryzen`,
 Each host sets `NH_OS_FLAKE` to `/home/jinji/nixos-config#<hostname>` for `nh os`.
 See [unified operations](docs/operations.md) for CI, deployment and rollout.
 
-Validation:
-
-```console
-nix fmt
-nix develop -c statix check .
-nix develop -c deadnix --fail .
-nix flake check
-```
+See [configuration validation](docs/operations.md#構成とビルド) for formatting, linting, evaluation and builds.
 
 ## OBS to Discord
 
@@ -203,12 +193,10 @@ with their host-specific patches. The ARM kernels are cross-compiled on x86_64
 using their cross toolchain; the installed systems remain aarch64.
 Persistent compiler caching is disabled to reduce Ryzen's disk usage.
 
-## Automated checks
+## CI and manual diagnostics
 
-`tests/unit/` contains script regressions and the Cubie kernel/Device Tree checks.
-`tests/vm/` contains NixOS service integration tests. `tests/default.nix` registers both in the flake
-checks for x86_64 Linux. VM tests need KVM; the configured Ryzen builder provides it.
-The checks use disposable data and do not activate a host configuration.
+CI evaluates the flake, builds the four NixOS configurations and verifies their published cache signatures.
+See [CI and cache operations](docs/operations.md#ci-とキャッシュ).
 
 The Discord runtime probe is manual:
 `nix run --impure --file scripts/check-discord-mediapipe.nix`.

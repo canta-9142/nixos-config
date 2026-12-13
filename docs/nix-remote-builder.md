@@ -47,18 +47,8 @@ nix develop -c deploy .#ryzen
 sudoパスワードはローカルで入力し、適用に使う。CIからのOS自動更新は行わない。
 ビルド専用の`nix-builder`アカウントは適用には使わない。
 
-初回適用前の検証（実機への設定適用は行わない）:
-
-```sh
-nix flake check --no-build
-nix build --no-link .#checks.x86_64-linux.deploy-schema \
-  .#checks.x86_64-linux.deploy-activate \
-  .#checks.x86_64-linux.deploy-rollback
-```
-
-`deploy-schema`は定義の形式、`deploy-activate`はactivationスクリプトの存在を検証する。
-`deploy-rollback`は使い捨てVMの専用profileで確認応答のタイムアウトと適用失敗を起こし、
-旧profileへの切り戻しと再適用を確認する。実機のSSH・Mesh接続は別途確認する。
+初回適用の前に[共通の検証手順](operations.md#構成とビルド)で設定を評価・ビルドし、
+実機のSSH・Mesh接続を確認する。
 ROCK 3B・Cubie A5Eはdeploy-rsの対象に追加していない。
 
 初回適用時の旧世代は`nixos-rebuild`由来のため、deploy-rsのactivationスクリプトを持たない。
@@ -82,7 +72,7 @@ nixos-rebuild switch --flake ~/nixos-config#ryzen \
 | --- | --- |
 | Ryzenの専用ユーザー・ビルド設定 | `hosts/ryzen/nix-builder.nix` |
 | ビルド用SSH公開鍵 | `hosts/ryzen/nix-builder.pub` |
-| ノートPCの委譲先・SSH設定 | `~/nixos-config/hosts/inspiron5425/nix-builder.nix` |
+| ノートPCの委譲先・SSH設定 | `hosts/inspiron5425/nix.nix` |
 | 暗号化したSSH秘密鍵 | `~/nixos-config/secrets/nix-builder.yaml` |
 
 秘密鍵はsops-nixで`/run/secrets/nix_builder_private_key`へ配備する（root所有、0400）。
@@ -130,5 +120,5 @@ nix build --impure --no-link --expr '
 Phase 2は日常利用可能な状態。性能調整は運用改善として扱う。
 
 - **実機**：両ホストへ適用済み。専用鍵・ホスト鍵検証付きの接続、リモートビルド、クライアントへの成果物取得を確認。`nh os switch --update`での利用と、手動指定によるローカルビルドの成功も確認済み。
-- **VM**：`nix flake check`でリモートビルド、接続不能時の失敗、手動ローカル実行、復旧後の再委譲を確認。実運用の秘密鍵は使用しない。
+- **当時のVM試験**：リモートビルド、接続不能時の失敗、手動ローカル実行、復旧後の再委譲を確認。試験コードはコミット `b6f13d4` の直前の履歴に残っている。
 - **未実施**：実機で意図的に接続不能・途中切断を起こす障害試験、大規模ビルドのメモリ計測。

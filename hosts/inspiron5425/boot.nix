@@ -115,24 +115,6 @@ in
 
       # Lanzaboote installs systemd-boot and signed boot images.
       systemd-boot.enable = lib.mkForce false;
-
-      #grub = {
-      # enable = true;
-      # efiSupport = true;
-      # devices = [ "nodev" ];
-      # useOSProber = true;
-      # configurationLimit = 5;
-      # extraEntriesBeforeNixOS = false;
-      # extraEntries = ''
-      #   menuentry "Reboot" {
-      #     reboot
-      #   }
-      #   menuentry "Poweroff" {
-      #     halt
-      #   }
-      # '';
-      # theme = lib.mkForce inputs.nixos-grub-themes.packages.${pkgs.system}.hyperfluent;
-      #};
     };
   };
 

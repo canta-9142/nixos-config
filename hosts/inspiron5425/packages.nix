@@ -27,8 +27,6 @@
     bat
     libqalculate
 
-    ghostty
-
     e2fsprogs
     usbutils
 

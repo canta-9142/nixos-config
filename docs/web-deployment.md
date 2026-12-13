@@ -26,21 +26,16 @@ Runnerの登録変更や追加トークンは不要。ホスト全体のマウ�
 
 ## ローカル検証
 
-```sh
-cd ~/nixos-config
-nix fmt
-nix develop -c statix check .
-nix develop -c deadnix --fail .
-nix flake check
-nix build .#nixosConfigurations.ryzen.config.system.build.toplevel --no-link
+[共通の検証手順](operations.md#構成とビルド)で設定を評価し、Ryzenの構成をビルドする。
+サイト側のデプロイ試験は以下で実行する。
 
+```sh
 cd ~/Projects/floating-gate
 nix shell --inputs-from ~/nixos-config \
   nixpkgs#bubblewrap nixpkgs#git nixpkgs#coreutils nixpkgs#findutils nixpkgs#util-linux \
   -c sh scripts/ci/test-deploy.sh
 ```
 
-VM試験はCaddyの配信、未配置時の503、release切替、再起動後の維持を確認する。
 サイト側の試験はbubblewrap内の一時領域で実際の`deploy.sh`を実行し、
 公開・同一commit再実行・成果物欠損・SHA不一致・コピー途中とコピー失敗時の旧release維持・
 旧release整理を確認する。実サイトの`/srv`には書き込まない。

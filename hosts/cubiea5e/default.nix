@@ -5,8 +5,8 @@
     ./hardware-configuration.nix
     ./kernel.nix
     ./initrd-debug.nix
+    ./initrd-nvme.nix
     ../../modules/system/server
-    ../../modules/system/server/ssh.nix
     ../../modules/system/cloudflare-warp.nix
   ];
 
