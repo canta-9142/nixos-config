@@ -1,5 +1,6 @@
 {
   disklessSbd ? false,
+  bootstrapOnly ? false,
 }:
 { pkgs, lib, ... }:
 let
@@ -119,7 +120,7 @@ in
         node.wait_until_succeeds("corosync-qdevice-tool -sv | grep -Eiq 'TLS active:[[:space:]]+Yes.*client certificate sent'")
 
   ''
-  + lib.optionalString (!disklessSbd) ''
+  + lib.optionalString (!bootstrapOnly && !disklessSbd) ''
     with subtest("Default fencing prevents the probe from starting without STONITH"):
         rock3b.succeed("crm_mon -1", "cibadmin --modify --scope configuration --xml-file /etc/pacemaker/ha-probe.xml")
         cubiea5e.wait_until_succeeds("cibadmin -Q | grep -q prefer-rock3b")
@@ -184,7 +185,7 @@ in
         rock3b.succeed(no_vip)
         ryzen.fail(client)
   ''
-  + lib.optionalString disklessSbd ''
+  + lib.optionalString (!bootstrapOnly && disklessSbd) ''
     with subtest("The VIP moves only after the isolated owner self-fences"):
         for node in (rock3b, cubiea5e):
             node.wait_for_unit("sbd.service")

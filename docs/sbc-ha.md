@@ -72,15 +72,23 @@ SBD を取り外す場合は、SBD が動作中の状態で管理対象を停止
 
 | 方式 | 現状と検証 |
 | --- | --- |
-| Watchdog / SBD | 両 SBC にデバイスあり。Cubie は TF-A の reboot 制約を回避する既存設定があり、systemd の runtime/reboot watchdog が各 15 秒。上流 sunxi ドライバの watchdog 上限は 16 秒で、現在の QDevice の同期タイムアウトは 30 秒。diskless SBD では QDevice の同期タイムアウトより watchdog を長く取る必要がある。現行カーネルでの上限、設定短縮の余裕、デバイスの排他、リセットと再参加を隔離環境で検証する。SBD のパッケージングと Pacemaker 連携も必要。 |
+| Watchdog / SBD | Phase 2 で両 SBC のフェンス成功を確認済み。稼働中の watchdog は ROCK が 22 秒、Cubie が 16 秒。QDevice の同期タイムアウトは 12 秒。フェンス完了を待って再参加するため、SBD の起動を 60 秒遅延させる。 |
 | PoE / 外部電源 | ROCK の給電元はアンマネージドの TP-Link LS105GP、Cubie は USB 電源。現状どちらも遠隔電源制御を利用できない。管理型電源を導入する場合は給電先と制御経路の独立性、OFF の確認、再投入後の復帰を実測する。 |
 | DRBD quorum | 書き込みを守る独立の条件。Ryzen のディスクレス第三票と、最新データを持つノードの判定を検証し、Pacemaker のクォーラムと STONITH 成功を併せて昇格条件とする。 |
 
 [TP-Link LS105GP](https://static.tp-link.com/upload/psti/Statements%20of%20PSTI%20Compliance_TP_Link%28LS105GP%29.pdf) · [Linux sunxi Watchdog](https://github.com/torvalds/linux/blob/master/drivers/watchdog/sunxi_wdt.c) · [SUSE Diskless SBD と QDevice](https://documentation.suse.com/en-us/sle-ha/15-SP7/html/SLE-HA-all/cha-ha-qdevice.html) · [LINBIT DRBD 9](https://linbit.com/drbd-user-guide/drbd-guide-9_0-en/)
 
-Cubie の稼働中の watchdog が報告するタイムアウトは 16 秒。SBD 1.5.2 は固定 nixpkgs の Pacemaker 3.0.1 に対して x86_64 で試験ビルドできた。現行の給電機材で進める場合は、QDevice の同期時間と watchdog の条件が両立する設定をまず VM で検証する。実機では Cubie の systemd による watchdog 所有を SBD に切り替える手順と、TF-A の再起動回避策との整合を確認する。フェンス成功を推定する待ち時間も設定した上で、実際のリセットと再参加を確認する。本番の試験用 CIB を開始する条件は両 SBC のフェンス成功。
-
 DRBD 9 を VM と承認済みの独立テスト領域で検証する。実機には専用領域が必要。Protocol C、単一 Primary、`auto-promote no`、DRBD quorum と quorum 喪失時の I/O エラーを候補に、昇格 → マウント → アプリケーション → VIP、停止は逆順とする。計画停止、サービス終了・応答停止、片ノード断、LAN 分断、ディスク異常、同期の失敗・途中、Ryzen 断、再参加、ROCK の起動失敗を個別に試す。応答停止はアプリのヘルスチェックで検出し、停止不能時はフェンス完了を待つ。古いコピーの昇格、二重マウント、二重書き込みを防げたことと、復帰・再同期を確認する。Corosync と DRBD の勝者が別々の場合は両条件を満たすノードが現れるまで停止する。
+
+### Phase 3 の VM 試験
+
+```sh
+nix build .#checks.x86_64-linux.sbc-ha-drbd --no-link -L
+```
+
+ROCK と Cubie に 128 MiB の使い捨て仮想ディスクを割り当て、Ryzen 相当の VM はディスクレスの DRBD ピアと QNetd を兼ねる。Corosync と DRBD は独立して票を判定する。初回同期後のマーカーの読み戻し、二重昇格・マウントの拒否、DRBD の通信分断時の I/O エラー、古いコピーの昇格拒否と再同期を検査する。Pacemaker の CIB では `ocf:linbit:drbd` の Promoted ロールに `Filesystem` と systemd の試験サービスを従属させ、standby で移動させる。強制昇格とフォーマットは VM 内での新規ボリューム作成時に限る。
+
+実機試験は、各ノードのカーネルと同じ ABI 向けの DRBD 9 モジュールをビルドし、両 SBC に専用のテストブロックデバイスを用意してから行う。既存の NVMe はルートファイルシステムが使用している。空の外付けディスクを使う場合は、同容量のテスト領域を両 SBC に用意し、承認済みの `/dev/disk/by-id/` を指定する。モジュールの実ロード、両方向のフェンス後の引き継ぎ、Corosync・DRBD の独立した分断、再同期中とストレージ異常時の停止判断を実機で確認してから、既存データの移行へ進む。
 
 ## Phase 4・5 · 移行と運用
 

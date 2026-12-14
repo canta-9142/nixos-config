@@ -1,0 +1,46 @@
+<configuration>
+  <resources>
+    <clone id="phase3-replicas">
+      <meta_attributes id="phase3-replicas-meta">
+        <nvpair id="phase3-promotable" name="promotable" value="true"/>
+        <nvpair id="phase3-promoted-max" name="promoted-max" value="1"/>
+        <nvpair id="phase3-notify" name="notify" value="true"/>
+      </meta_attributes>
+      <primitive id="phase3-drbd" class="ocf" provider="linbit" type="drbd">
+        <instance_attributes id="phase3-drbd-params">
+          <nvpair id="phase3-drbd-resource" name="drbd_resource" value="phase3"/>
+        </instance_attributes>
+        <operations>
+          <op id="phase3-primary-monitor" name="monitor" interval="5s" role="Promoted" timeout="20s"/>
+          <op id="phase3-secondary-monitor" name="monitor" interval="7s" role="Unpromoted" timeout="20s"/>
+        </operations>
+      </primitive>
+    </clone>
+    <group id="phase3-app">
+      <primitive id="phase3-filesystem" class="ocf" provider="heartbeat" type="Filesystem">
+        <instance_attributes id="phase3-fs-params">
+          <nvpair id="phase3-device" name="device" value="/dev/drbd0"/>
+          <nvpair id="phase3-directory" name="directory" value="/mnt/phase3"/>
+          <nvpair id="phase3-fstype" name="fstype" value="ext4"/>
+        </instance_attributes>
+        <operations>
+          <op id="phase3-mount-monitor" name="monitor" interval="10s" timeout="20s"/>
+        </operations>
+      </primitive>
+      <primitive id="phase3-service" class="systemd" type="ha-drbd-test">
+        <operations>
+          <op id="phase3-service-monitor" name="monitor" interval="10s" timeout="20s"/>
+        </operations>
+      </primitive>
+    </group>
+  </resources>
+  <constraints>
+    <rsc_location id="phase3-prefer-rock" rsc="phase3-replicas">
+      <rule id="phase3-primary-preference" role="Promoted" score="100">
+        <expression id="phase3-is-rock" attribute="#uname" operation="eq" value="rock3b"/>
+      </rule>
+    </rsc_location>
+    <rsc_colocation id="phase3-app-on-primary" rsc="phase3-app" with-rsc="phase3-replicas" with-rsc-role="Promoted" score="INFINITY"/>
+    <rsc_order id="phase3-promote-before-mount" first="phase3-replicas" first-action="promote" then="phase3-app" then-action="start" kind="Mandatory" symmetrical="true"/>
+  </constraints>
+</configuration>
