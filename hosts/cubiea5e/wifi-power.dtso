@@ -1,0 +1,30 @@
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/gpio/gpio.h>
+
+/ {
+	compatible = "radxa,cubie-a5e";
+
+	fragment@0 {
+		target-path = "/";
+
+		__overlay__ {
+			wifi_pwrseq: wifi-pwrseq {
+				compatible = "mmc-pwrseq-simple";
+				/* Hold WL_REG_ON (PM1) low until the module has power. */
+				reset-gpios = <&r_pio 1 1 GPIO_ACTIVE_LOW>;
+				post-power-on-delay-ms = <100>;
+			};
+		};
+	};
+
+	fragment@1 {
+		target = <&mmc1>;
+
+		__overlay__ {
+			vqmmc-supply = <&reg_bldo1>;
+			mmc-pwrseq = <&wifi_pwrseq>;
+		};
+	};
+};

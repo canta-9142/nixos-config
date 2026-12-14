@@ -1,4 +1,5 @@
 {
+  config,
   lib,
   cubiea5e,
   ...
@@ -21,6 +22,12 @@
       enable = true;
       name = "allwinner/sun55i-a527-cubie-a5e.dtb";
       filter = "sun55i-a527-cubie-a5e.dtb";
+      overlays = lib.mkIf config.hardware.aic8800.enable [
+        {
+          name = "cubie-a5e-wifi-power";
+          dtsFile = ./wifi-power.dtso;
+        }
+      ];
     };
   };
 
