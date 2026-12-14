@@ -113,7 +113,7 @@ in
     ryzen.succeed("rm /tmp/shared/{authkey,ca.crt,request.crq,client.crt,client.p12}")
 
     for node in (rock3b, cubiea5e):
-        node.succeed("systemctl reset-failed", "systemctl start pacemaker")
+        node.succeed("systemctl reset-failed", "systemctl start ${lib.optionalString disklessSbd "--no-block "}pacemaker")
     for node in (rock3b, cubiea5e):
         node.wait_until_succeeds("corosync-quorumtool -s | grep -Eq 'Total votes:[[:space:]]+3'")
         node.wait_until_succeeds("corosync-qdevice-tool -sv | grep -Eiq 'TLS active:[[:space:]]+Yes.*client certificate sent'")
@@ -192,8 +192,8 @@ in
 
         rock3b.wait_until_succeeds("crmadmin --dc_lookup")
         rock3b.succeed(
-            "crm_attribute --type crm_config --name stonith-watchdog-timeout --update 35s",
-            "crm_attribute --type crm_config --name stonith-timeout --update 45s",
+            "crm_attribute --type crm_config --name stonith-timeout --update 65s",
+            "crm_attribute --type crm_config --name stonith-watchdog-timeout --update 50s",
             "cibadmin --modify --scope configuration --xml-file /etc/pacemaker/ha-probe.xml",
             "crm_resource --resource probe --meta --set-parameter target-role --parameter-value Started",
             "crm_verify -L",
@@ -212,10 +212,11 @@ in
         rock3b.wait_until_succeeds("corosync-quorumtool -s | grep -Eq 'Nodes:[[:space:]]+1'")
         rock3b.succeed(inactive, no_vip)
         cubiea5e.wait_for_shutdown()
-        ryzen.wait_until_succeeds(f"test \"$({client})\" = rock3b")
-
+        # Allow the guest to start immediately so the SBD startup delay, not
+        # the test driver, protects it from rejoining before the fence result.
         cubiea5e.start()
         cubiea5e.wait_until_succeeds(f"test \"$(cat /proc/sys/kernel/random/boot_id)\" != {boot_id}")
+        ryzen.wait_until_succeeds(f"test \"$({client})\" = rock3b")
         cubiea5e.wait_until_succeeds("crm_mon --output-as=xml | grep -Eq 'name=\"cubiea5e\"[^>]*online=\"true\"'")
         cubiea5e.succeed(inactive, no_vip)
         ryzen.succeed(f"test \"$({client})\" = rock3b")

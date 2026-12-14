@@ -59,9 +59,10 @@ Ryzen では `homelab.ha.witness.enable`、両 SBC では `homelab.ha.member.ena
 
 `nix build path:.#checks.x86_64-linux.sbc-ha-sbd --no-link -L` で、Watchdog を仮想化した VM の自己フェンスと、旧所有者の停止後の VIP 引き継ぎを検証する。ROCK と Cubie のホスト設定で SBD を有効にしている。実機への適用は両 SBC の再起動を許容できる作業枠で行う。
 
-1. クラスタのリソース数が 0 であることと、両 SBC にコンソールからアクセスできることを確認する。保守作業に入る前に、同じコミットの両ホスト構成をビルドしておく。SBD は `/dev/watchdog0` を 16 秒で使用し、systemd の実行時 Watchdog を解除する。Corosync の QDevice 同期タイムアウトは 12 秒になる。
-2. 承認済みの作業枠で両 SBC のクラスタスタックを停止し、両方に設定を適用してからクラスタスタックを起動する。片方だけ旧設定で動く状態で CIB のフェンシングプロパティを更新しない。両側で `systemctl is-active sbd pacemaker corosync corosync-qdevice`、`corosync-quorumtool -s`、`cat /sys/class/watchdog/watchdog0/timeout` を確認し、SBD が起動済み、2 ノード・3 票、実際のタイムアウトが 16 秒であることを確認する。
-3. CIB をバックアップし、`stonith-enabled=true`、`no-quorum-policy=stop` を確認する。`sudo crm_attribute --type crm_config --name stonith-timeout --update 45s`、`sudo crm_attribute --type crm_config --name stonith-watchdog-timeout --update 35s` の順に設定する。対象機で `cat /proc/sys/kernel/random/boot_id` を控え、ROCK から `sudo stonith_admin --reboot cubiea5e` を実行する。`sudo stonith_admin --history cubiea5e` でフェンス成功を確認し、Cubie で boot ID が変わり、クラスタが 3 票へ戻ったことを確認する。その後に同じ試験を Cubie から ROCK に対して行う。どちらかが失敗した場合は HTTP グループを停止状態に保つ。
+1. クラスタのリソース数が 0 であることと、両 SBC にコンソールからアクセスできることを確認する。保守作業に入る前に、同じコミットの両ホスト構成をビルドしておく。SBD は `/dev/watchdog0` に 16 秒を要求し、systemd の実行時 Watchdog を解除する。Corosync の QDevice 同期タイムアウトは 12 秒になる。
+2. 承認済みの作業枠で両 SBC のクラスタスタックを停止し、両方に設定を適用してからクラスタスタックを起動する。片方だけ旧設定で動く状態で CIB のフェンシングプロパティを更新しない。両側で `systemctl is-active sbd pacemaker corosync corosync-qdevice`、`corosync-quorumtool -s`、`cat /sys/class/watchdog/watchdog0/timeout` を確認する。SBD が両側で起動済み、2 ノード・3 票で、Watchdog の実効値が ROCK で 22 秒、Cubie で 16 秒であることを確認する。
+3. CIB をバックアップし、`stonith-enabled=true`、`no-quorum-policy=stop` を確認する。Watchdog の実効値を基準に `sudo crm_attribute --type crm_config --name stonith-timeout --update 65s`、`sudo crm_attribute --type crm_config --name stonith-watchdog-timeout --update 50s` の順に設定する。SBD は起動時に 60 秒待つため、先に再起動した側の Pacemaker がフェンス完了通知より早く再参加することを防げる。
+4. 対象機で `cat /proc/sys/kernel/random/boot_id` を控え、ROCK から `sudo stonith_admin --reboot cubiea5e` を実行する。`sudo stonith_admin --history cubiea5e` でフェンス成功を確認し、Cubie で boot ID が変わり、`crm_mon -1` で両ノードが Online、`corosync-quorumtool -s` で 3 票になったことを確認する。その後に同じ試験を Cubie から ROCK に対して行う。どちらかが失敗した場合は HTTP グループを停止状態に保つ。
 
 SBD を取り外す場合は、SBD が動作中の状態で管理対象を停止し、先に `sudo crm_attribute --type crm_config --name stonith-watchdog-timeout --update 0` をクラスタに反映する。その後に両 SBC のクラスタを停止して構成を戻す。正のタイムアウトが CIB に残った状態で SBD が見つからない場合、Pacemaker は起動を中断する。
 

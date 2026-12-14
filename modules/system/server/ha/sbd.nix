@@ -50,13 +50,17 @@ in
           after = [ "corosync.service" ];
           requires = [ "corosync.service" ];
           partOf = [ "corosync.service" ];
-          environment = sbdEnvironment;
+          environment = sbdEnvironment // {
+            # Keep Pacemaker offline until the peer's 50-second fence wait can finish.
+            SBD_DELAY_START = "60";
+          };
           restartIfChanged = false;
           serviceConfig = {
             Type = "forking";
             PIDFile = "/run/sbd.pid";
             ExecStart = "${sbd}/bin/sbd -p /run/sbd.pid watch";
             Restart = "on-abort";
+            TimeoutStartSec = "90s";
           };
         };
         pacemaker = {
