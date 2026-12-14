@@ -12,7 +12,10 @@
     ../../modules/system/cloudflare-warp.nix
   ];
 
-  homelab.ha.member.enable = true;
+  homelab.ha = {
+    member.enable = true;
+    sbd.enable = true;
+  };
 
   networking = {
     hostName = "cubiea5e";

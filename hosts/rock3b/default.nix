@@ -17,7 +17,10 @@
   ];
 
   networking.hostName = "rock3b";
-  homelab.ha.member.enable = true;
+  homelab.ha = {
+    member.enable = true;
+    sbd.enable = true;
+  };
 
   programs.direnv.enable = true;
 
