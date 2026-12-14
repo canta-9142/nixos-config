@@ -1,0 +1,384 @@
+Adapt the AIC8800 SDIO driver to Linux 7.3.
+
+Use the cfg80211-assigned cookies for peer probes, channel dwell and
+management frame TX. Pass link_id = -1 for non-MLO probe reports and use
+strscpy_pad for the fixed-size firmware debug message.
+
+The Linux 7.3 API changes are also described in the USB driver port:
+https://github.com/ronnyf/AIC8800-Linux-Driver/commit/21b1ece6d356efaad2c564e7632728eb9fac52b2
+
+diff --git a/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_defs.h b/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_defs.h
+index 7a5ca12..a84a613 100644
+--- a/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_defs.h
++++ b/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_defs.h
+@@ -588,6 +588,7 @@ struct rwnx_roc_elem {
+ 	bool mgmt_roc;
+ 	/* Indicate if we have switch on the RoC channel */
+ 	bool on_chan;
++	u64 cookie;
+ };
+ 
+ /* Structure containing channel survey information received from MAC */
+@@ -701,7 +702,6 @@ struct rwnx_hw {
+ 
+ 	/* RoC Management */
+ 	struct rwnx_roc_elem *roc_elem;             /* Information provided by cfg80211 in its remain on channel request */
+-	u32 roc_cookie_cnt;                         /* Counter used to identify RoC request sent by cfg80211 */
+ 
+ 	struct rwnx_cmd_mgr *cmd_mgr;
+ 
+diff --git a/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_main.c b/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_main.c
+index 2fd62c1..2aba009 100644
+--- a/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_main.c
++++ b/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_main.c
+@@ -3184,19 +3184,8 @@ void apm_probe_sta_work_process(struct work_struct *work)
+ 	   spin_unlock_bh(&rwnx_vif->rwnx_hw->cb_lock);
+ 
+        printk("sta %pM found = %d\n", mac, found);
+-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 17, 0)
+-       if(found)
+-               cfg80211_probe_status(rwnx_vif->ndev, mac, (u64)rwnx_vif->sta_probe.probe_id, 1, 0, false, GFP_ATOMIC);
+-       else
+-               cfg80211_probe_status(rwnx_vif->ndev, mac, (u64)rwnx_vif->sta_probe.probe_id, 0, 0, false, GFP_ATOMIC);
+-#else
+-	if(found)
+-                cfg80211_probe_status(rwnx_vif->ndev, mac, (u64)rwnx_vif->sta_probe.probe_id, 1, GFP_ATOMIC);
+-        else
+-                cfg80211_probe_status(rwnx_vif->ndev, mac, (u64)rwnx_vif->sta_probe.probe_id, 0, GFP_ATOMIC);
+-
+-#endif
+-       rwnx_vif->sta_probe.probe_id ++;
++       cfg80211_probe_status(rwnx_vif->ndev, mac, probe_sta->probe_id,
++                             -1, found, 0, false, GFP_ATOMIC);
+ }
+ /**
+  * @change_station: Modify a given station. Note that flags changes are not much
+@@ -3664,11 +3653,10 @@ int rwnx_cfg80211_set_monitor_channel_(struct wiphy *wiphy,
+ 
+ 
+ /**
+- * @probe_client: probe an associated client, must return a cookie that it
+- *	later passes to cfg80211_probe_status().
++ * @probe_peer: probe an associated client and report the cfg80211 cookie.
+  */
+-int rwnx_cfg80211_probe_client(struct wiphy *wiphy, struct net_device *dev,
+-			const u8 *peer, u64 *cookie)
++int rwnx_cfg80211_probe_peer(struct wiphy *wiphy, struct net_device *dev,
++			const u8 *peer, u64 cookie)
+ {
+ //       struct rwnx_hw *rwnx_hw = wiphy_priv(wiphy);
+        struct rwnx_vif *vif = netdev_priv(dev);
+@@ -3690,11 +3678,12 @@ int rwnx_cfg80211_probe_client(struct wiphy *wiphy, struct net_device *dev,
+            return -ENOENT;
+ 
+ 
+-       memcpy(vif->sta_probe.sta_mac_addr, peer, 6);
++       /* Keep the previous request's address and cookie valid until it completes. */
++       flush_work(&vif->sta_probe.apmprobestaWork);
++       memcpy(vif->sta_probe.sta_mac_addr, peer, ETH_ALEN);
++       vif->sta_probe.probe_id = cookie;
+        queue_work(vif->sta_probe.apmprobesta_wq, &vif->sta_probe.apmprobestaWork);
+ 
+-       *cookie = vif->sta_probe.probe_id;
+-
+        return 0;
+ 
+ }
+@@ -3847,7 +3836,7 @@ static int rwnx_cfg80211_set_txq_params(struct wiphy *wiphy, struct net_device *
+ static int
+ rwnx_cfg80211_remain_on_channel_(struct wiphy *wiphy, struct wireless_dev *wdev,
+ 								struct ieee80211_channel *chan,
+-								unsigned int duration, u64 *cookie, bool mgmt_roc_flag)
++								unsigned int duration, u64 cookie, bool mgmt_roc_flag)
+ {
+ 	struct rwnx_hw *rwnx_hw = wiphy_priv(wiphy);
+ 	//struct rwnx_vif *rwnx_vif = netdev_priv(wdev->netdev);
+@@ -3921,6 +3910,7 @@ rwnx_cfg80211_remain_on_channel_(struct wiphy *wiphy, struct wireless_dev *wdev,
+ 	roc_elem->chan = chan;
+ 	roc_elem->duration = duration;
+ 	roc_elem->mgmt_roc = mgmt_roc_flag;
++	roc_elem->cookie = cookie;
+ 	roc_elem->on_chan = false;
+ 
+ 	/* Initialize the OFFCHAN TX queue to allow off-channel transmissions */
+@@ -3932,8 +3922,6 @@ rwnx_cfg80211_remain_on_channel_(struct wiphy *wiphy, struct wireless_dev *wdev,
+ 
+ 	/* If no error, keep all the information for handling of end of procedure */
+ 	if (error == 0) {
+-		/* Set the cookie value */
+-		*cookie = (u64)(rwnx_hw->roc_cookie_cnt);
+ 		if (roc_cfm.status) {
+ 			// failed to roc
+ 			rwnx_hw->roc_elem = NULL;
+@@ -3955,7 +3943,8 @@ rwnx_cfg80211_remain_on_channel_(struct wiphy *wiphy, struct wireless_dev *wdev,
+ static int
+ rwnx_cfg80211_remain_on_channel(struct wiphy *wiphy, struct wireless_dev *wdev,
+ 								struct ieee80211_channel *chan,
+-								unsigned int duration, u64 *cookie)
++								unsigned int duration, u64 cookie,
++								const u8 *rx_addr)
+ {
+ 	return rwnx_cfg80211_remain_on_channel_(wiphy, wdev, chan, duration, cookie, false);
+ }
+@@ -4095,7 +4084,7 @@ static int rwnx_cfg80211_get_channel(struct wiphy *wiphy,
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 14, 0))
+ static int rwnx_cfg80211_mgmt_tx(struct wiphy *wiphy, struct wireless_dev *wdev,
+ 								 struct cfg80211_mgmt_tx_params *params,
+-								 u64 *cookie)
++								 u64 cookie)
+ #else
+ static int rwnx_cfg80211_mgmt_tx(struct wiphy *wiphy, struct wireless_dev *wdev,
+ 								 struct ieee80211_channel *channel, bool offchan,
+@@ -4182,14 +4171,13 @@ static int rwnx_cfg80211_mgmt_tx(struct wiphy *wiphy, struct wireless_dev *wdev,
+ 			return -EINVAL;
+ 		}
+ 	} else {
+-		u64 cookie;
+ 		int error;
+ 
+ 		printk("mgmt rx remain on chan\n");
+ 
+ 		/* Start a ROC procedure for 30ms */
+ 		error = rwnx_cfg80211_remain_on_channel_(wiphy, wdev, channel,
+-												30, &cookie, true);
++												30, 0, true);
+ 		if (error) {
+ 			printk("mgmt rx chan err\n");
+ 			return error;
+@@ -5384,7 +5372,7 @@ static struct cfg80211_ops rwnx_cfg80211_ops = {
+ 	.change_beacon = rwnx_cfg80211_change_beacon,
+ 	.stop_ap = rwnx_cfg80211_stop_ap,
+ 	.set_monitor_channel = rwnx_cfg80211_set_monitor_channel,
+-	.probe_client = rwnx_cfg80211_probe_client,
++	.probe_peer = rwnx_cfg80211_probe_peer,
+ //	.mgmt_frame_register = rwnx_cfg80211_mgmt_frame_register,
+ 	.set_wiphy_params = rwnx_cfg80211_set_wiphy_params,
+ 	.set_txq_params = rwnx_cfg80211_set_txq_params,
+@@ -5935,8 +5923,6 @@ int rwnx_cfg80211_init(struct rwnx_plat *rwnx_plat, void **platform_data)
+ 
+ 	/* Initialize RoC element pointer to NULL, indicate that RoC can be started */
+ 	rwnx_hw->roc_elem = NULL;
+-	/* Cookie can not be 0 */
+-	rwnx_hw->roc_cookie_cnt = 1;
+ 
+ 	INIT_LIST_HEAD(&rwnx_hw->vifs);
+ 	INIT_LIST_HEAD(&rwnx_hw->defrag_list);
+diff --git a/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_msg_rx.c b/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_msg_rx.c
+index a9ba841..cde83bc 100644
+--- a/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_msg_rx.c
++++ b/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_msg_rx.c
+@@ -121,7 +121,7 @@ static inline int rwnx_rx_chan_switch_ind(struct rwnx_hw *rwnx_hw,
+ 			/* If mgmt_roc is true, remain on channel has been started by ourself */
+ 			if (!roc_elem->mgmt_roc) {
+ 				/* Inform the host that we have switch on the indicated off-channel */
+-				cfg80211_ready_on_channel(roc_elem->wdev, (u64)(rwnx_hw->roc_cookie_cnt),
++				cfg80211_ready_on_channel(roc_elem->wdev, roc_elem->cookie,
+ 									  roc_elem->chan, roc_elem->duration, GFP_ATOMIC);
+ 			}
+ 
+@@ -230,20 +230,13 @@ static inline int rwnx_rx_remain_on_channel_exp_ind(struct rwnx_hw *rwnx_hw,
+ 	/* If RoC has been cancelled before we switched on channel, do not call cfg80211 */
+ 	if (!roc_elem->mgmt_roc && roc_elem->on_chan) {
+ 		/* Inform the host that off-channel period has expired */
+-		cfg80211_remain_on_channel_expired(roc_elem->wdev, (u64)(rwnx_hw->roc_cookie_cnt),
++		cfg80211_remain_on_channel_expired(roc_elem->wdev, roc_elem->cookie,
+ 										   roc_elem->chan, GFP_ATOMIC);
+ 	}
+ 
+ 	/* De-init offchannel TX queue */
+ 	rwnx_txq_offchan_deinit(rwnx_vif);
+ 
+-	/* Increase the cookie counter cannot be zero */
+-	rwnx_hw->roc_cookie_cnt++;
+-
+-	if (rwnx_hw->roc_cookie_cnt == 0) {
+-		rwnx_hw->roc_cookie_cnt = 1;
+-	}
+-
+ 	/* Free the allocated RoC element */
+ 	kfree(roc_elem);
+ 	rwnx_hw->roc_elem = NULL;
+diff --git a/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_msg_tx.c b/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_msg_tx.c
+index 66d5035..b015811 100644
+--- a/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_msg_tx.c
++++ b/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_msg_tx.c
+@@ -4605,7 +4605,7 @@ int rwnx_send_dbg_trigger_req(struct rwnx_hw *rwnx_hw, char *msg)
+ 		return -ENOMEM;
+ 
+ 	/* Set parameters for the MM_DBG_TRIGGER_REQ message */
+-	strncpy(req->error, msg, sizeof(req->error));
++	strscpy_pad(req->error, msg, sizeof(req->error));
+ 
+ 	/* Send the MM_DBG_TRIGGER_REQ message to LMAC FW */
+ 	return rwnx_send_msg(rwnx_hw, req, 0, -1, NULL);
+diff --git a/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_platform.c b/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_platform.c
+index 9497101..ef5e584 100644
+--- a/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_platform.c
++++ b/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_platform.c
+@@ -1217,18 +1217,16 @@ static int parse_key_val(const char *str, const char *key, char *val)
+ 	while (*p != 0)
+ 		p++;
+ 
+-	p--;
+-	while (*p == ' ')
++	while (p > dst && p[-1] == ' ')
+ 		p--;
+ 
+-	if (*p == '"')
++	if (p > dst && p[-1] == '"')
+ 		p--;
+ 
+-	while (*p == '\r' || *p == '\n')
++	while (p > dst && (p[-1] == '\r' || p[-1] == '\n'))
+ 		p--;
+ 
+-	p++;
+-	strncpy(val, dst, p -dst);
++	memcpy(val, dst, p - dst);
+ 	val[p - dst] = 0;
+ 	return 0;
+ }
+@@ -2839,7 +2837,7 @@ int ParseQualifiedString(char *In, u32 *Start, char *Out, char LeftQualifier, ch
+     if (c == '\0')
+         return 0;
+     j = (*Start) - 2;
+-    strncpy((char *)Out, (const char *)(In + i), j - i + 1);
++    memcpy(Out, In + i, j - i + 1);
+     return 1;
+ }
+ 
+@@ -3052,7 +3050,7 @@ void rwnx_plat_powerlimit_parsing(char *buffer, int size)
+ 					goto exit;
+ 				}
+ 
+-				strncpy(reg_name[forCnt], szLine + i_cc, i - i_cc);
++				memcpy(reg_name[forCnt], szLine + i_cc, i - i_cc);
+ 				reg_name[forCnt][i - i_cc] = '\0';
+ 				AICWFDBG(LOGINFO, "reg_name: %s\n", reg_name[forCnt]);
+ 
+diff --git a/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_tdls.c b/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_tdls.c
+index bf3c6e4..aea6548 100644
+--- a/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_tdls.c
++++ b/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_tdls.c
+@@ -753,14 +753,15 @@ rwnx_tdls_send_mgmt_packet_data(struct rwnx_hw *rwnx_hw, struct rwnx_vif *rwnx_v
+ 					  initiator, extra_ies, extra_ies_len, oper_class, chandef);
+ 
+ 	if (action_code == WLAN_PUB_ACTION_TDLS_DISCOVER_RES) {
+-		u64 cookie;
+ 		#if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 14, 0))
+-		struct cfg80211_mgmt_tx_params params;
++		struct cfg80211_mgmt_tx_params params = { 0 };
+ 
+ 		params.len = skb->len;
+ 		params.buf = skb->data;
+-		ret = rwnx_start_mgmt_xmit(rwnx_vif, NULL, &params, false, &cookie);
++		ret = rwnx_start_mgmt_xmit(rwnx_vif, NULL, &params, false, 0);
+ 		#else
++		u64 cookie;
++
+ 		ret = rwnx_start_mgmt_xmit(rwnx_vif, NULL, NULL, false, 0, skb->data, skb->len, false, false, &cookie);
+ 		#endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(3, 14, 0) */
+ 
+diff --git a/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_tx.c b/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_tx.c
+index 89bbd3f..530f300 100644
+--- a/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_tx.c
++++ b/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_tx.c
+@@ -1316,6 +1316,7 @@ int intf_tx(struct rwnx_hw *priv,struct msg_buf *msg)
+ 	sw_txhdr->amsdu.len = 0;
+ 	sw_txhdr->amsdu.nb = 0;
+ #endif
++	sw_txhdr->mgmt_cookie = 0;
+ 	sw_txhdr->raw_frame = 0;
+ 	sw_txhdr->fixed_rate = 0;
+ 
+@@ -1536,6 +1537,7 @@ netdev_tx_t rwnx_start_xmit(struct sk_buff *skb, struct net_device *dev)
+ 	sw_txhdr->amsdu.len = 0;
+ 	sw_txhdr->amsdu.nb = 0;
+ #endif
++    sw_txhdr->mgmt_cookie = 0;
+     sw_txhdr->raw_frame = 0;
+     sw_txhdr->fixed_rate = 0;
+ 
+@@ -1708,6 +1710,7 @@ void rwnx_probersp_work(struct work_struct *work)
+ 	sw_txhdr->amsdu.len = 0;
+ 	sw_txhdr->amsdu.nb = 0;
+ #endif
++	sw_txhdr->mgmt_cookie = 0;
+ 	sw_txhdr->raw_frame = 0;
+ 	sw_txhdr->fixed_rate = 0;
+ 
+@@ -2058,6 +2061,7 @@ netdev_tx_t rwnx_start_monitor_if_xmit(struct sk_buff *skb, struct net_device *d
+     sw_txhdr->skb = skb_mgmt;
+     sw_txhdr->headroom = headroom;
+     sw_txhdr->map_len = skb_mgmt->len - offsetof(struct rwnx_txhdr, hw_hdr);
++    sw_txhdr->mgmt_cookie = 0;
+     sw_txhdr->raw_frame = 1;
+     sw_txhdr->fixed_rate = 1;
+     sw_txhdr->rate_config = ((rate_fmt << FORMAT_MOD_TX_RCX_OFT) & FORMAT_MOD_TX_RCX_MASK) |
+@@ -2118,7 +2122,7 @@ free_tag:
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 14, 0))
+ int rwnx_start_mgmt_xmit(struct rwnx_vif *vif, struct rwnx_sta *sta,
+ 						 struct cfg80211_mgmt_tx_params *params, bool offchan,
+-						 u64 *cookie)
++						 u64 cookie)
+ #else
+ int rwnx_start_mgmt_xmit(struct rwnx_vif *vif, struct rwnx_sta *sta,
+ 						 struct ieee80211_channel *channel, bool offchan,
+@@ -2187,8 +2191,6 @@ int rwnx_start_mgmt_xmit(struct rwnx_vif *vif, struct rwnx_sta *sta,
+ 		return -ENOMEM;
+ 	}
+ 
+-	*cookie = (unsigned long)skb;
+-
+ 	/*
+ 	 * Move skb->data pointer in order to reserve room for rwnx_txhdr
+ 	 * headroom value will be equal to sizeof(struct rwnx_txhdr)
+@@ -2254,6 +2256,7 @@ int rwnx_start_mgmt_xmit(struct rwnx_vif *vif, struct rwnx_sta *sta,
+ 	sw_txhdr->rwnx_sta = sta;
+ 	sw_txhdr->rwnx_vif = vif;
+ 	sw_txhdr->skb = skb;
++	sw_txhdr->mgmt_cookie = cookie;
+ 	sw_txhdr->headroom = headroom;
+ 	sw_txhdr->map_len = skb->len - offsetof(struct rwnx_txhdr, hw_hdr);
+ #ifdef CONFIG_RWNX_AMSDUS_TX
+@@ -2379,13 +2382,12 @@ int rwnx_txdatacfm(void *pthis, void *host_id)
+ 					   (sw_txhdr->rwnx_sta) ? sw_txhdr->rwnx_sta->sta_idx : 0xFF,
+ 					   rwnx_txst.acknowledged);
+ #endif
+-		/* Confirm transmission to CFG80211 */
+-		cfg80211_mgmt_tx_status(&sw_txhdr->rwnx_vif->wdev,
+-								(unsigned long)skb,
+-								(skb->data + sw_txhdr->headroom),
+-								sw_txhdr->frame_len,
+-								rwnx_txst.acknowledged,
+-								GFP_ATOMIC);
++		if (sw_txhdr->mgmt_cookie)
++			cfg80211_mgmt_tx_status(&sw_txhdr->rwnx_vif->wdev,
++						sw_txhdr->mgmt_cookie,
++						skb->data + sw_txhdr->headroom,
++						sw_txhdr->frame_len,
++						rwnx_txst.acknowledged, GFP_ATOMIC);
+ 	} else if ((txq->idx != TXQ_INACTIVE) &&
+ 			   (rwnx_txst.retry_required || rwnx_txst.sw_retry_required)) {
+ 		bool sw_retry = (rwnx_txst.sw_retry_required) ? true : false;
+diff --git a/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_tx.h b/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_tx.h
+index 6028537..cc7dc1a 100644
+--- a/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_tx.h
++++ b/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_tx.h
+@@ -125,6 +125,7 @@ struct rwnx_sw_txhdr {
+ #endif
+ 	u32 need_cfm;
+ 	struct sk_buff *skb;
++	u64 mgmt_cookie;
+ 
+ 	size_t map_len;
+ 	dma_addr_t dma_addr;
+@@ -158,7 +159,7 @@ netdev_tx_t rwnx_start_xmit(struct sk_buff *skb, struct net_device *dev);
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 14, 0))
+ int rwnx_start_mgmt_xmit(struct rwnx_vif *vif, struct rwnx_sta *sta,
+ 						 struct cfg80211_mgmt_tx_params *params, bool offchan,
+-						 u64 *cookie);
++						 u64 cookie);
+ #else
+ int rwnx_start_mgmt_xmit(struct rwnx_vif *vif, struct rwnx_sta *sta,
+ 						 struct ieee80211_channel *channel, bool offchan,
