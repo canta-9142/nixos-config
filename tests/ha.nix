@@ -1,4 +1,7 @@
-{ pkgs, ... }:
+{
+  disklessSbd ? false,
+}:
+{ pkgs, lib, ... }:
 let
   members = [
     {
@@ -16,7 +19,9 @@ let
     imports = [
       ../modules/system/server/ha/member.nix
       ../modules/system/server/ha/probe.nix
+      ../modules/system/server/ha/sbd.nix
     ];
+    boot.kernelModules = lib.optionals disklessSbd [ "softdog" ];
     system.switch.enable = true;
     specialisation.updated.configuration.systemd.services.ha-probe.description =
       pkgs.lib.mkForce "Updated Pacemaker stateless HTTP probe";
@@ -26,24 +31,27 @@ let
         prefixLength = 24;
       }
     ];
-    homelab.ha.member = {
-      inherit witness;
-      enable = true;
-      interface = "eth1";
-      nodes = members;
-    };
-    homelab.ha.probe = {
-      address = vip;
-      interfaces = {
-        rock3b = "eth1";
-        cubiea5e = "eth1";
+    homelab.ha = {
+      sbd.enable = disklessSbd;
+      member = {
+        inherit witness;
+        enable = true;
+        interface = "eth1";
+        nodes = members;
+      };
+      probe = {
+        address = vip;
+        interfaces = {
+          rock3b = "eth1";
+          cubiea5e = "eth1";
+        };
       };
     };
   };
 in
 {
-  name = "sbc-ha";
-  globalTimeout = 300;
+  name = if disklessSbd then "sbc-ha-sbd" else "sbc-ha";
+  globalTimeout = if disklessSbd then 420 else 300;
   defaults.networking.nftables.enable = true;
   nodes = {
     rock3b = member (builtins.elemAt members 0);
@@ -110,6 +118,8 @@ in
         node.wait_until_succeeds("corosync-quorumtool -s | grep -Eq 'Total votes:[[:space:]]+3'")
         node.wait_until_succeeds("corosync-qdevice-tool -sv | grep -Eiq 'TLS active:[[:space:]]+Yes.*client certificate sent'")
 
+  ''
+  + lib.optionalString (!disklessSbd) ''
     with subtest("Default fencing prevents the probe from starting without STONITH"):
         rock3b.succeed("crm_mon -1", "cibadmin --modify --scope configuration --xml-file /etc/pacemaker/ha-probe.xml")
         cubiea5e.wait_until_succeeds("cibadmin -Q | grep -q prefer-rock3b")
@@ -173,5 +183,41 @@ in
         rock3b.wait_until_succeeds(inactive)
         rock3b.succeed(no_vip)
         ryzen.fail(client)
+  ''
+  + lib.optionalString disklessSbd ''
+    with subtest("The VIP moves only after the isolated owner self-fences"):
+        for node in (rock3b, cubiea5e):
+            node.wait_for_unit("sbd.service")
+            node.succeed("test \"$(cat /sys/class/watchdog/watchdog0/timeout)\" = 16")
+
+        rock3b.wait_until_succeeds("crmadmin --dc_lookup")
+        rock3b.succeed(
+            "crm_attribute --type crm_config --name stonith-watchdog-timeout --update 35s",
+            "crm_attribute --type crm_config --name stonith-timeout --update 45s",
+            "cibadmin --modify --scope configuration --xml-file /etc/pacemaker/ha-probe.xml",
+            "crm_resource --resource probe --meta --set-parameter target-role --parameter-value Started",
+            "crm_verify -L",
+        )
+        ryzen.wait_until_succeeds(f"test \"$({client})\" = rock3b")
+        rock3b.succeed("crm_resource --resource probe --move --node cubiea5e")
+        ryzen.wait_until_succeeds(f"test \"$({client})\" = cubiea5e")
+        rock3b.succeed("crm_resource --resource probe --clear")
+        boot_id = cubiea5e.succeed("cat /proc/sys/kernel/random/boot_id").strip()
+
+        cubiea5e.succeed(
+            "nft add table inet ha_partition",
+            "nft 'add chain inet ha_partition output { type filter hook output priority -10; }'",
+            "nft add rule inet ha_partition output ip daddr 192.168.50.11 udp dport 5405 drop",
+        )
+        rock3b.wait_until_succeeds("corosync-quorumtool -s | grep -Eq 'Nodes:[[:space:]]+1'")
+        rock3b.succeed(inactive, no_vip)
+        cubiea5e.wait_for_shutdown()
+        ryzen.wait_until_succeeds(f"test \"$({client})\" = rock3b")
+
+        cubiea5e.start()
+        cubiea5e.wait_until_succeeds(f"test \"$(cat /proc/sys/kernel/random/boot_id)\" != {boot_id}")
+        cubiea5e.wait_until_succeeds("crm_mon --output-as=xml | grep -Eq 'name=\"cubiea5e\"[^>]*online=\"true\"'")
+        cubiea5e.succeed(inactive, no_vip)
+        ryzen.succeed(f"test \"$({client})\" = rock3b")
   '';
 }

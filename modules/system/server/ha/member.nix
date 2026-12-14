@@ -15,6 +15,11 @@ in
     enable = lib.mkEnableOption "the two-node Pacemaker cluster";
     interface = lib.mkOption { type = lib.types.str; };
     witness = lib.mkOption { type = lib.types.str; };
+    qdeviceSyncTimeoutMs = lib.mkOption {
+      type = lib.types.nullOr lib.types.ints.positive;
+      default = null;
+      description = "QDevice synchronization timeout override in milliseconds.";
+    };
     nodes = lib.mkOption {
       type = lib.types.listOf (
         lib.types.submodule {
@@ -67,7 +72,11 @@ in
         wait_for_all: 1
         device {
           model: net
-          votes: 1
+          votes: 1${
+            lib.optionalString (
+              cfg.qdeviceSyncTimeoutMs != null
+            ) "\n          sync_timeout: ${toString cfg.qdeviceSyncTimeoutMs}"
+          }
           net {
             host: ${cfg.witness}
             algorithm: ffsplit

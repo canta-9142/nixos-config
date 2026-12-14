@@ -20,6 +20,7 @@ in
   imports = [
     ./member.nix
     ./probe.nix
+    ./sbd.nix
     ./witness.nix
   ];
 

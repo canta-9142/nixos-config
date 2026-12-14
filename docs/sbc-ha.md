@@ -55,6 +55,18 @@ Ryzen では `homelab.ha.witness.enable`、両 SBC では `homelab.ha.member.ena
 5. 承認済みの作業枠で、計画移動はノードの standby と復帰、障害はプロセス異常終了、各 SBC の停止、クラスタ通信の分断を個別に確認する。VIP が常に一方にだけ存在し、フェンスが必要な場合は成功後に引き継ぐことを確認する。フェンシングしたノードが復帰しても、HTTP は現在のノードで応答し続けることを確認する。
 6. 終了時は手順 4 の `Started` を `Stopped` に替えて実行し、両 SBC から VIP が外れ、HTTP unit が停止したことを確認する。撤去する場合は probe の制約とグループを CIB から削除した後に、両 SBC の `homelab.ha.probe.address` を解除する。
 
+### Diskless SBD の試験
+
+`nix build path:.#checks.x86_64-linux.sbc-ha-sbd --no-link -L` で、Watchdog を仮想化した VM の自己フェンスと、旧所有者の停止後の VIP 引き継ぎを検証する。SBD の有効化は opt-in とし、実機では両 SBC の再起動を許容できる作業枠が必要。
+
+1. クラスタのリソース数が 0 であることと、両 SBC にコンソールからアクセスできることを確認する。両 SBC の NixOS 設定で `homelab.ha.sbd.enable = true;` を指定し、両方の構成を準備する。SBD は `/dev/watchdog0` を 16 秒で使用し、systemd の実行時 Watchdog を解除する。Corosync の QDevice 同期タイムアウトは 12 秒になる。
+2. 承認済みの作業枠で両 SBC のクラスタスタックを停止し、両方に設定を適用してからクラスタスタックを起動する。片方だけ旧設定で動く状態で CIB のフェンシングプロパティを更新しない。両側で `systemctl is-active sbd pacemaker corosync corosync-qdevice`、`corosync-quorumtool -s`、`cat /sys/class/watchdog/watchdog0/timeout` を確認し、SBD が起動済み、2 ノード・3 票、実際のタイムアウトが 16 秒であることを確認する。
+3. CIB をバックアップし、`stonith-enabled=true`、`no-quorum-policy=stop` を確認する。`sudo crm_attribute --type crm_config --name stonith-timeout --update 45s`、`sudo crm_attribute --type crm_config --name stonith-watchdog-timeout --update 35s` の順に設定する。対象機で `cat /proc/sys/kernel/random/boot_id` を控え、ROCK から `sudo stonith_admin --reboot cubiea5e` を実行する。`sudo stonith_admin --history cubiea5e` でフェンス成功を確認し、Cubie で boot ID が変わり、クラスタが 3 票へ戻ったことを確認する。その後に同じ試験を Cubie から ROCK に対して行う。どちらかが失敗した場合は HTTP グループを停止状態に保つ。
+
+SBD を取り外す場合は、SBD が動作中の状態で管理対象を停止し、先に `sudo crm_attribute --type crm_config --name stonith-watchdog-timeout --update 0` をクラスタに反映する。その後に両 SBC のクラスタを停止して構成を戻す。正のタイムアウトが CIB に残った状態で SBD が見つからない場合、Pacemaker は起動を中断する。
+
+[SUSE の diskless SBD タイムアウトとフェンシング試験](https://documentation.suse.com/en-us/sle-ha/15-SP7/html/SLE-HA-all/cha-ha-storage-protect.html)
+
 ## Phase 3 · フェンシングと DRBD
 
 | 方式 | 現状と検証 |
