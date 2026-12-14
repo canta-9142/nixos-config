@@ -86,9 +86,24 @@ DRBD 9 を VM と承認済みの独立テスト領域で検証する。実機に
 nix build .#checks.x86_64-linux.sbc-ha-drbd --no-link -L
 ```
 
-ROCK と Cubie に 128 MiB の使い捨て仮想ディスクを割り当て、Ryzen 相当の VM はディスクレスの DRBD ピアと QNetd を兼ねる。Corosync と DRBD は独立して票を判定する。初回同期後のマーカーの読み戻し、二重昇格・マウントの拒否、DRBD の通信分断時の I/O エラー、古いコピーの昇格拒否と再同期を検査する。Pacemaker の CIB では `ocf:linbit:drbd` の Promoted ロールに `Filesystem` と systemd の試験サービスを従属させ、standby で移動させる。強制昇格とフォーマットは VM 内での新規ボリューム作成時に限る。
+ROCK と Cubie に 160 MiB の使い捨て仮想ディスク（DRBD 領域は 128 MiB）を割り当て、Ryzen 相当の VM はディスクレスの DRBD ピアと QNetd を兼ねる。Corosync と DRBD は独立して票を判定する。初回同期後のマーカーの読み戻し、二重昇格・マウントの拒否、DRBD の通信分断時の I/O エラー、古いコピーの昇格拒否と再同期を検査する。Pacemaker の CIB では `ocf:linbit:drbd` の Promoted ロールに `Filesystem` と systemd の試験サービスを従属させ、standby で移動させる。強制昇格とフォーマットは VM 内での新規ボリューム作成時に限る。
 
 実機試験は、各ノードのカーネルと同じ ABI 向けの DRBD 9 モジュールをビルドし、両 SBC に専用のテストブロックデバイスを用意してから行う。既存の NVMe はルートファイルシステムが使用している。空の外付けディスクを使う場合は、同容量のテスト領域を両 SBC に用意し、承認済みの `/dev/disk/by-id/` を指定する。モジュールの実ロード、両方向のフェンス後の引き継ぎ、Corosync・DRBD の独立した分断、再同期中とストレージ異常時の停止判断を実機で確認してから、既存データの移行へ進む。
+
+### Phase 3 の実機試験
+
+試験用リソースは `phase3`、レプリケーションポートは LAN 上の TCP 7789、データ領域は 128 MiB。Ryzen はディスクレス。NixOS 適用後に DRBD 9 のロードを全台で確認し、リソースの起動と CIB の登録は手動で行う。
+
+| ノード | 初期化前のファイルシステム UUID | DRBD が使うパーティション |
+| --- | --- | --- |
+| ROCK | `60A23465A2344238` | `/dev/disk/by-id/usb-PTK_C30_0701114045D74E59-0:0-part1` |
+| Cubie | `9F30-F9CD` | `/dev/disk/by-id/usb-BUFFALO_USB_Flash_Disk_0718321F37B09B67-0:0-part1` |
+
+1. NixOS を各機に適用し、各機で `modinfo -F version drbd` が `9.3.4` を返すことを確認する。`sudo modprobe drbd` の後、`cat /sys/module/drbd/version` も同じバージョンであることを確認する。各機で `sudo drbdadm dump phase3` を確認し、両 SBC の `sudo crm_mon -1` で Online とクォーラムを確認する。
+2. 初期化は承認済みの USB パーティションだけを対象にする。各 SBC で `readlink -e /dev/disk/by-uuid/<UUID>` と上表のパスを解決し、同じ USB パーティションを指していて未マウントであることを `lsblk` で確認する。次に各 SBC で `sudo wipefs --all <表の by-id パス>`、`sudo drbdadm create-md phase3` の順に実行する。初期化後の識別には上表の by-id を使う。
+3. 全台で `sudo drbdadm up phase3` を実行し、`sudo drbdadm status phase3` で全ピアの接続を確認する。新規作成時のみ ROCK で `sudo drbdadm primary --force phase3` を実行する。両 SBC が `UpToDate` になってから ROCK で `sudo mkfs.ext4 /dev/drbd0` と `sudo mkdir -p /mnt/phase3` を実行し、マウントして試験マーカーを書き、アンマウント後に `sudo drbdadm secondary phase3` を実行する。
+4. Pacemaker で制御を始める前に、両 SBC で順に Pacemaker を再起動して、新しいユニットの OCF 用環境を読み込ませる。各回で両 SBC が Online に戻るのを待つ。Phase 2 の試験リソースを起動中なら先に停止する。両 SBC が Secondary でマウントされていないことを確認してから、ROCK で `sudo cibadmin --modify --scope configuration --xml-file /etc/pacemaker/ha-drbd-test.xml` と `sudo crm_verify -L` を実行する。登録すると試験リソースが起動する。
+5. まず standby による切り替えで `crm_mon -1`、`drbdadm status phase3`、`findmnt -M /mnt/phase3` とマーカーを照合する。続いて、転送元がフェンス完了するまで転送先がマウントしないことを両方向で確認する。フェンス、分断、同期中の切り替えは個別に試す。
 
 ## Phase 4・5 · 移行と運用
 

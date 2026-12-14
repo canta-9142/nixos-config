@@ -7,94 +7,49 @@ let
     })
       { inherit pkgs lib; };
   port = "7789";
-  resourceConfig = ''
-    global {
-      usage-count no;
-    }
-
-    resource phase3 {
-      options {
-        auto-promote no;
-        quorum majority;
-        on-no-quorum io-error;
-        on-no-data-accessible io-error;
-      }
-
-      net {
-        protocol C;
-        allow-two-primaries no;
-      }
-
-      on rock3b {
-        node-id 0;
-        address 192.168.50.11:${port};
-        device /dev/drbd0;
-        disk /dev/vdb;
-        meta-disk internal;
-      }
-      on cubiea5e {
-        node-id 1;
-        address 192.168.50.12:${port};
-        device /dev/drbd0;
-        disk /dev/vdb;
-        meta-disk internal;
-      }
-      on ryzen {
-        node-id 2;
-        address 192.168.50.21:${port};
-        device /dev/drbd0;
-        disk none;
-      }
-
-      connection-mesh {
-        hosts rock3b cubiea5e ryzen;
-      }
-    }
-  '';
-  diskful = name: { config, ... }: {
-    imports = [ ha.nodes.${name} ];
-    virtualisation.emptyDiskImages = [ 128 ];
-    systemd.services = {
-      ha-drbd-test = {
-        restartIfChanged = false;
-        serviceConfig = {
-          ExecStartPre = "${pkgs.util-linux}/bin/mountpoint -q /mnt/phase3";
-          ExecStart = "${pkgs.coreutils}/bin/sleep infinity";
-        };
+  probe = import ../modules/system/server/ha/drbd-probe.nix {
+    interface = "eth1";
+    size = "128M";
+    nodes = {
+      rock3b = {
+        id = 0;
+        address = "192.168.50.11";
+        disk = "/dev/vdb";
       };
-      pacemaker = {
-        # The OCF default points to Resource Agents, while Pacemaker supplies crm_master.
-        environment.HA_SBIN_DIR = "${config.services.pacemaker.package}/bin";
-        path = [
-          config.services.pacemaker.package
-          pkgs.e2fsprogs
-          pkgs.drbd
-          pkgs.kmod
-          pkgs.psmisc
-        ];
+      cubiea5e = {
+        id = 1;
+        address = "192.168.50.12";
+        disk = "/dev/vdb";
+      };
+      ryzen = {
+        id = 2;
+        address = "192.168.50.21";
+        disk = "none";
       };
     };
-    environment.etc."pacemaker/ha-drbd-test.xml".source = ./ha-drbd.xml;
   };
 in
 ha
 // {
   name = "sbc-ha-drbd";
   globalTimeout = 480;
-  defaults = { config, ... }: {
-    imports = [ ha.defaults ];
-    boot.kernelModules = [ "drbd" ];
-    boot.extraModulePackages = [ config.boot.kernelPackages.drbd ];
-    networking.firewall.interfaces.eth1.allowedTCPPorts = [ 7789 ];
-    environment.etc."drbd.conf".text = resourceConfig;
-    environment.systemPackages = with pkgs; [
-      drbd
-      jq
+  defaults = {
+    imports = [
+      ha.defaults
+      probe
     ];
+    boot.kernelModules = [ "drbd" ];
+    environment.systemPackages = [ pkgs.jq ];
   };
   nodes = {
-    rock3b = diskful "rock3b";
-    cubiea5e = diskful "cubiea5e";
+    rock3b = {
+      imports = [ ha.nodes.rock3b ];
+      virtualisation.emptyDiskImages = [ 160 ];
+    };
+    cubiea5e = {
+      imports = [ ha.nodes.cubiea5e ];
+      virtualisation.emptyDiskImages = [ 160 ];
+    };
     inherit (ha.nodes) ryzen;
   };
 

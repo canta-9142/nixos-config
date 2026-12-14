@@ -1,4 +1,9 @@
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  inputs,
+  ...
+}:
 let
   nodes = [
     {
@@ -22,6 +27,36 @@ in
     ./probe.nix
     ./sbd.nix
     ./witness.nix
+    (import ./drbd-probe.nix {
+      interface = interfaces.${config.networking.hostName} or "enp39s0";
+      size = "128M";
+      nodes = {
+        rock3b = {
+          id = 0;
+          inherit (builtins.elemAt nodes 0) address;
+          disk = "/dev/disk/by-id/usb-PTK_C30_0701114045D74E59-0:0-part1";
+        };
+        cubiea5e = {
+          id = 1;
+          inherit (builtins.elemAt nodes 1) address;
+          disk = "/dev/disk/by-id/usb-BUFFALO_USB_Flash_Disk_0718321F37B09B67-0:0-part1";
+        };
+        ryzen = {
+          id = 2;
+          address = witness;
+          disk = "none";
+        };
+      };
+      driver =
+        cfg:
+        if cfg.networking.hostName == "ryzen" then
+          cfg.boot.kernelPackages.drbd
+        else
+          # The pinned unstable Coccinelle build fails in OCaml 4.14.5's manpages.
+          cfg.boot.kernelPackages.drbd.override {
+            coccinelle = inputs.nixpkgs-stable.legacyPackages.x86_64-linux.coccinelle;
+          };
+    })
   ];
 
   homelab.ha = {
