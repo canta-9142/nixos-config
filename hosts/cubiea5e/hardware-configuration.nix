@@ -22,12 +22,15 @@
       enable = true;
       name = "allwinner/sun55i-a527-cubie-a5e.dtb";
       filter = "sun55i-a527-cubie-a5e.dtb";
-      overlays = lib.mkIf config.hardware.aic8800.enable [
-        {
-          name = "cubie-a5e-wifi-power";
-          dtsFile = ./wifi-power.dtso;
-        }
-      ];
+      # The power overlay uses the 3.3 V supply from the upstream Wi-Fi overlay.
+      overlays = lib.mkIf config.hardware.aic8800.enable (
+        lib.mkAfter [
+          {
+            name = "cubie-a5e-wifi-power";
+            dtsFile = ./wifi-power.dtso;
+          }
+        ]
+      );
     };
   };
 

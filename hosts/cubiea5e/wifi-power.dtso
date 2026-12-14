@@ -10,11 +10,16 @@
 		target-path = "/";
 
 		__overlay__ {
-			wifi_pwrseq: wifi-pwrseq {
-				compatible = "mmc-pwrseq-simple";
-				/* Hold WL_REG_ON (PM1) low until the module has power. */
-				reset-gpios = <&r_pio 1 1 GPIO_ACTIVE_LOW>;
-				post-power-on-delay-ms = <100>;
+			wifi_enable: regulator-wifi-enable {
+				compatible = "regulator-fixed";
+				regulator-name = "wifi-enable";
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+				vin-supply = <&reg_3v3_wifi>;
+				/* Assert WL_REG_ON (PM1) after the PL7 supply is enabled. */
+				gpio = <&r_pio 1 1 GPIO_ACTIVE_HIGH>;
+				enable-active-high;
+				startup-delay-us = <100000>;
 			};
 		};
 	};
@@ -23,8 +28,8 @@
 		target = <&mmc1>;
 
 		__overlay__ {
+			vmmc-supply = <&wifi_enable>;
 			vqmmc-supply = <&reg_bldo1>;
-			mmc-pwrseq = <&wifi_pwrseq>;
 		};
 	};
 };
