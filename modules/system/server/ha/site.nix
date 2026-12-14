@@ -11,17 +11,26 @@ let
     }
   ];
   witness = "192.168.11.201";
+  interfaces = {
+    rock3b = "end0";
+    cubiea5e = "end1";
+  };
 in
 {
   imports = [
     ./member.nix
+    ./probe.nix
     ./witness.nix
   ];
 
   homelab.ha = {
     member = {
       inherit nodes witness;
-      interface = if config.networking.hostName == "rock3b" then "end0" else "end1";
+      interface = interfaces.${config.networking.hostName} or "";
+    };
+    probe = {
+      inherit interfaces;
+      address = if config.homelab.ha.member.enable then "192.168.11.231" else null;
     };
     witness = {
       address = witness;

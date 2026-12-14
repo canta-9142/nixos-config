@@ -13,7 +13,10 @@ let
   witness = "192.168.50.21";
   vip = "192.168.50.30";
   member = node: {
-    imports = [ ../modules/system/server/ha/member.nix ];
+    imports = [
+      ../modules/system/server/ha/member.nix
+      ../modules/system/server/ha/probe.nix
+    ];
     system.switch.enable = true;
     specialisation.updated.configuration.systemd.services.ha-probe.description =
       pkgs.lib.mkForce "Updated Pacemaker stateless HTTP probe";
@@ -29,52 +32,14 @@ let
       interface = "eth1";
       nodes = members;
     };
-    networking.firewall.interfaces.eth1.allowedTCPPorts = [ 8080 ];
-    systemd.services.ha-probe = {
-      description = "Pacemaker stateless HTTP probe";
-      restartIfChanged = false;
-      unitConfig.X-StopOnRemoval = false;
-      serviceConfig = {
-        DynamicUser = true;
-        Restart = "no";
-        ExecStart = "${pkgs.python3}/bin/python3 -m http.server 8080 --directory ${pkgs.writeTextDir "index.html" node.name}";
+    homelab.ha.probe = {
+      address = vip;
+      interfaces = {
+        rock3b = "eth1";
+        cubiea5e = "eth1";
       };
     };
   };
-  configuration = pkgs.writeText "ha-probe-cib.xml" ''
-    <configuration>
-      <crm_config>
-        <cluster_property_set id="lab-properties">
-          <nvpair id="lab-no-quorum-policy" name="no-quorum-policy" value="stop"/>
-        </cluster_property_set>
-      </crm_config>
-      <resources>
-        <group id="probe">
-          <primitive id="probe-vip" class="ocf" provider="heartbeat" type="IPaddr2">
-            <instance_attributes id="probe-address">
-              <nvpair id="probe-ip" name="ip" value="${vip}"/>
-              <nvpair id="probe-netmask" name="cidr_netmask" value="24"/>
-              <nvpair id="probe-nic" name="nic" value="eth1"/>
-            </instance_attributes>
-            <operations>
-              <op id="probe-vip-monitor" name="monitor" interval="2s" timeout="10s"/>
-            </operations>
-          </primitive>
-          <primitive id="probe-web" class="systemd" type="ha-probe">
-            <meta_attributes id="probe-web-meta">
-              <nvpair id="probe-web-stickiness" name="resource-stickiness" value="200"/>
-            </meta_attributes>
-            <operations>
-              <op id="probe-web-monitor" name="monitor" interval="2s" timeout="10s"/>
-            </operations>
-          </primitive>
-        </group>
-      </resources>
-      <constraints>
-        <rsc_location id="prefer-rock3b" rsc="probe" node="rock3b" score="100"/>
-      </constraints>
-    </configuration>
-  '';
 in
 {
   name = "sbc-ha";
@@ -101,7 +66,7 @@ in
   };
 
   testScript = ''
-    client = "curl --noproxy '*' -fsS --max-time 2 http://${vip}:8080/"
+    client = "curl --noproxy '*' -fsS --max-time 2 http://${vip}:18080/"
     inactive = "! systemctl is-active --quiet ha-probe"
     no_vip = "! ip -4 addr show dev eth1 | grep -Fq '${vip}/'"
     db = "/etc/corosync/qnetd/nssdb"
@@ -146,8 +111,9 @@ in
         node.wait_until_succeeds("corosync-qdevice-tool -sv | grep -Eiq 'TLS active:[[:space:]]+Yes.*client certificate sent'")
 
     with subtest("Default fencing prevents the probe from starting without STONITH"):
-        rock3b.succeed("crm_mon -1", "cibadmin --modify --scope configuration --xml-file ${configuration}")
+        rock3b.succeed("crm_mon -1", "cibadmin --modify --scope configuration --xml-file /etc/pacemaker/ha-probe.xml")
         cubiea5e.wait_until_succeeds("cibadmin -Q | grep -q prefer-rock3b")
+        rock3b.succeed("crm_resource --resource probe --meta --set-parameter target-role --parameter-value Started")
         rock3b.fail("crm_verify -L")
         for node in (rock3b, cubiea5e):
             node.succeed(inactive, no_vip)

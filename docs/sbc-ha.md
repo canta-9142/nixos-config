@@ -42,21 +42,30 @@ Ryzen では `homelab.ha.witness.enable`、両 SBC では `homelab.ha.member.ena
 
 鍵と NSS DB は Nix Store 外で管理する。リポジトリに共有鍵を置く場合は既存の SOPS 方式で暗号化する。QNetd の CA は暗号化バックアップを用意する。HA デーモンの定義更新は、クォーラムを確認しながら計画作業で反映する。
 
-## Phase 2 · 隔離 VM と CIB
+## Phase 2 · ステートレスの VIP 試験
 
-`nix build path:.#checks.x86_64-linux.sbc-ha --no-link -L` で隔離 VM テストを実行する。相互 TLS の QDevice / QNetd、`IPaddr2`、Pacemaker が起動する HTTP unit を使う。VIP と HTTP をグループ化し、配置優先度 100 と stickiness 200 で復帰直後の移動を抑制する。STONITH 無効化は隔離 VM のステートレス試験に限定する。実機試験には LAN の VIP 予約とフェンシングの検証が必要。
+`nix build path:.#checks.x86_64-linux.sbc-ha --no-link -L` で隔離 VM テストを実行する。相互 TLS の QDevice / QNetd、`IPaddr2`、Pacemaker が起動する HTTP unit を使う。VIP と HTTP をグループ化し、配置優先度 100 と stickiness 200 で復帰直後の移動を抑制する。STONITH 無効化は隔離 VM のステートレス試験に限定する。
 
-実機 CIB は `stonith-enabled=true` と `no-quorum-policy=stop` を確認する。変更時は現行 CIB を保存し、管理対象 ID の設定差分を shadow CIB へ反映して `crm_verify` と `crm_simulate` で検証し、設定トランザクションとして適用する。配置と失敗履歴は Pacemaker に委ねる。CIB の配布は、片方だけの NixOS 更新でリソースが移動しないよう activation と独立させる。
+### 実機での確認
+
+1. 試験用 VIP は `192.168.11.231/24`。DHCP の配布範囲外で、静的割り当てとの重複がないことを確認する。適用すると両 SBC に `ha-probe.service` と `/etc/pacemaker/ha-probe.xml` が配置される。HTTP は VIP の TCP 18080 にバインドし、LAN インターフェースのファイアウォールは Ryzen からの接続を許可する。
+2. Pacemaker から両 SBC を個別にフェンスできることを、停止可能な作業枠で確認する。PoE 方式ではポートと給電先の対応を確認し、ポート切断時に対象 SBC の電源が確実に落ちることを確認する。`crm_mon -1` とフェンス履歴を確認し、両 SBC が復帰してから次へ進む。`stonith-enabled=true` と `no-quorum-policy=stop` を使用する。[Pacemaker のフェンシング](https://clusterlabs.org/projects/pacemaker/doc/3.0/Pacemaker_Explained/html/fencing.html)
+3. 現行 CIB を保存し、shadow CIB で XML の差分と `crm_verify`、`crm_simulate` の結果を確認する。実 CIB には `sudo cibadmin --modify --scope configuration --xml-file /etc/pacemaker/ha-probe.xml` で停止状態のグループを追加する。配置と失敗履歴は Pacemaker に委ね、CIB の更新は NixOS の activation から独立させる。
+4. `sudo crm_resource --resource probe --meta --set-parameter target-role --parameter-value Started` で開始する。Ryzen から `curl --noproxy '*' --fail --max-time 3 http://<VIP>:18080/` を実行し、応答のホスト名と `crm_mon -1` の配置が一致することを確認する。
+5. 承認済みの作業枠で、計画移動はノードの standby と復帰、障害はプロセス異常終了、各 SBC の停止、クラスタ通信の分断を個別に確認する。VIP が常に一方にだけ存在し、フェンスが必要な場合は成功後に引き継ぐことを確認する。フェンシングしたノードが復帰しても、HTTP は現在のノードで応答し続けることを確認する。
+6. 終了時は手順 4 の `Started` を `Stopped` に替えて実行し、両 SBC から VIP が外れ、HTTP unit が停止したことを確認する。撤去する場合は probe の制約とグループを CIB から削除した後に、両 SBC の `homelab.ha.probe.address` を解除する。
 
 ## Phase 3 · フェンシングと DRBD
 
 | 方式 | 現状と検証 |
 | --- | --- |
-| Watchdog / SBD | 両 SBC にデバイスあり。Cubie は TF-A の reboot 制約を回避する既存設定があり、systemd の runtime/reboot watchdog が各 15 秒。デバイス所有者、systemd と再起動ヘルパーとの排他、タイムアウト、リセット後の復帰を確認する。SBD のパッケージングと Pacemaker 連携も必要。共有ディスク SBD 用の独立した共有ストレージは未確認。 |
-| PoE / 外部電源 | 第一候補。両 SBC に PoE HAT を使える。設置済み HAT と管理スイッチのポート制御は未確認。利用できる電源経路、対象ポート、制御経路の独立性、OFF の確認、再投入後の復帰を実測する。制御可能な PoE がなければ管理可能な PDU 等と比較する。 |
+| Watchdog / SBD | 両 SBC にデバイスあり。Cubie は TF-A の reboot 制約を回避する既存設定があり、systemd の runtime/reboot watchdog が各 15 秒。上流 sunxi ドライバの watchdog 上限は 16 秒で、現在の QDevice の同期タイムアウトは 30 秒。diskless SBD では QDevice の同期タイムアウトより watchdog を長く取る必要がある。現行カーネルでの上限、設定短縮の余裕、デバイスの排他、リセットと再参加を隔離環境で検証する。SBD のパッケージングと Pacemaker 連携も必要。 |
+| PoE / 外部電源 | ROCK の給電元はアンマネージドの TP-Link LS105GP、Cubie は USB 電源。現状どちらも遠隔電源制御を利用できない。管理型電源を導入する場合は給電先と制御経路の独立性、OFF の確認、再投入後の復帰を実測する。 |
 | DRBD quorum | 書き込みを守る独立の条件。Ryzen のディスクレス第三票と、最新データを持つノードの判定を検証し、Pacemaker のクォーラムと STONITH 成功を併せて昇格条件とする。 |
 
-[ROCK 3B 電源](https://docs.radxa.com/en/rock3/rock3b/getting-started/power-supply) · [Cubie A5E Ethernet](https://docs.radxa.com/en/cubie/a5e/hardware-use/ethernet) · [LINBIT DRBD 9](https://linbit.com/drbd-user-guide/drbd-guide-9_0-en/)
+[TP-Link LS105GP](https://static.tp-link.com/upload/psti/Statements%20of%20PSTI%20Compliance_TP_Link%28LS105GP%29.pdf) · [Linux sunxi Watchdog](https://github.com/torvalds/linux/blob/master/drivers/watchdog/sunxi_wdt.c) · [SUSE Diskless SBD と QDevice](https://documentation.suse.com/en-us/sle-ha/15-SP7/html/SLE-HA-all/cha-ha-qdevice.html) · [LINBIT DRBD 9](https://linbit.com/drbd-user-guide/drbd-guide-9_0-en/)
+
+Cubie の稼働中の watchdog が報告するタイムアウトは 16 秒。SBD 1.5.2 は固定 nixpkgs の Pacemaker 3.0.1 に対して x86_64 で試験ビルドできた。現行の給電機材で進める場合は、QDevice の同期時間と watchdog の条件が両立する設定をまず VM で検証する。実機では Cubie の systemd による watchdog 所有を SBD に切り替える手順と、TF-A の再起動回避策との整合を確認する。フェンス成功を推定する待ち時間も設定した上で、実際のリセットと再参加を確認する。本番の試験用 CIB を開始する条件は両 SBC のフェンス成功。
 
 DRBD 9 を VM と承認済みの独立テスト領域で検証する。実機には専用領域が必要。Protocol C、単一 Primary、`auto-promote no`、DRBD quorum と quorum 喪失時の I/O エラーを候補に、昇格 → マウント → アプリケーション → VIP、停止は逆順とする。計画停止、サービス終了・応答停止、片ノード断、LAN 分断、ディスク異常、同期の失敗・途中、Ryzen 断、再参加、ROCK の起動失敗を個別に試す。応答停止はアプリのヘルスチェックで検出し、停止不能時はフェンス完了を待つ。古いコピーの昇格、二重マウント、二重書き込みを防げたことと、復帰・再同期を確認する。Corosync と DRBD の勝者が別々の場合は両条件を満たすノードが現れるまで停止する。
 
