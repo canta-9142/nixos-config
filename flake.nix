@@ -119,6 +119,10 @@
             ];
           };
 
+          checks = lib.optionalAttrs (system == "x86_64-linux") {
+            sbc-ha = pkgs.testers.runNixOSTest (import ./tests/ha.nix);
+          };
+
           formatter = pkgs.nixfmt-tree;
         };
 

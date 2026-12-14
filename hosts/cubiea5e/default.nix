@@ -8,8 +8,11 @@
     ./initrd-nvme.nix
     ./monitoring.nix
     ../../modules/system/server
+    ../../modules/system/server/ha/site.nix
     ../../modules/system/cloudflare-warp.nix
   ];
+
+  homelab.ha.member.enable = true;
 
   networking = {
     hostName = "cubiea5e";

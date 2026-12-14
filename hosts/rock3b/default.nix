@@ -11,11 +11,13 @@
     ./networking.nix
     ./forgejo.nix
     ../../modules/system/server
+    ../../modules/system/server/ha/site.nix
     ./monitoring.nix
     ../../modules/system/cloudflare-warp.nix
   ];
 
   networking.hostName = "rock3b";
+  homelab.ha.member.enable = true;
 
   programs.direnv.enable = true;
 
