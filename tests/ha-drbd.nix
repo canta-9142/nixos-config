@@ -7,6 +7,7 @@ let
     })
       { inherit pkgs lib; };
   port = "7789";
+  backingDisk = "/dev/disk/by-id/phase3-test-0:0";
   probe = import ../modules/system/server/ha/drbd-probe.nix {
     interface = "eth1";
     size = "128M";
@@ -14,12 +15,12 @@ let
       rock3b = {
         id = 0;
         address = "192.168.50.11";
-        disk = "/dev/vdb";
+        disk = backingDisk;
       };
       cubiea5e = {
         id = 1;
         address = "192.168.50.12";
-        disk = "/dev/vdb";
+        disk = backingDisk;
       };
       ryzen = {
         id = 2;
@@ -40,6 +41,9 @@ ha
     ];
     boot.kernelModules = [ "drbd" ];
     environment.systemPackages = [ pkgs.jq ];
+    services.udev.extraRules = ''
+      SUBSYSTEM=="block", KERNEL=="vdb", SYMLINK+="disk/by-id/${builtins.baseNameOf backingDisk}"
+    '';
   };
   nodes = {
     rock3b = {
@@ -77,7 +81,8 @@ ha
 
     # These VMs have disposable backing disks, with /dev/vdb absent on the witness.
     for node in (rock3b, cubiea5e):
-        node.succeed("test -b /dev/vdb", "drbdadm create-md phase3", "drbdadm up phase3", "mkdir -p /mnt/phase3")
+        node.wait_until_succeeds("test -b '${backingDisk}'")
+        node.succeed("drbdadm create-md phase3", "drbdadm up phase3", "mkdir -p /mnt/phase3")
     ryzen.succeed("test ! -e /dev/vdb", "drbdadm up phase3")
     for node in (rock3b, cubiea5e, ryzen):
         node.wait_until_succeeds(connected)

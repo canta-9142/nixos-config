@@ -51,7 +51,7 @@ lib.mkMerge [
               node-id ${toString node.id};
               address ${node.address}:${portString};
               device /dev/drbd0;
-              disk ${node.disk};
+              disk ${if node.disk == "none" then "none" else builtins.toJSON node.disk};
               ${lib.optionalString (node.disk != "none") "meta-disk internal;"}
             }
           '') nodes
