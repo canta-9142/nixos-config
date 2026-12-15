@@ -27,8 +27,8 @@
     home-manager.url = "github:nix-community/home-manager";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
 
-    nix-hazkey.url = "github:aster-void/nix-hazkey";
-    nix-hazkey.inputs.nixpkgs.follows = "nixpkgs";
+    nix-hazkey-community.url = "github:canta-9142/nix-hazkey-community";
+    nix-hazkey-community.inputs.nixpkgs.follows = "nixpkgs";
 
     nix-meltype.url = "github:aster-void/nix-meltype";
     nix-meltype.inputs.nixpkgs.follows = "nixpkgs";

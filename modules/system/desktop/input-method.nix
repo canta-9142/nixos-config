@@ -1,9 +1,9 @@
 { inputs, pkgs, ... }:
 
 {
-  imports = [ inputs.nix-hazkey.nixosModules.hazkey ];
+  imports = [ inputs.nix-hazkey-community.nixosModules.hazkey-community ];
 
-  services.hazkey.enable = true;
+  services.hazkey-community.enable = true;
 
   i18n.inputMethod = {
     enable = true;
@@ -22,7 +22,7 @@
         "Groups/0" = {
           Name = "Default";
           "Default Layout" = "us";
-          DefaultIM = "hazkey";
+          DefaultIM = "hazkey-community";
         };
         "Groups/0/Items/0" = {
           Name = "keyboard-us";
@@ -33,7 +33,7 @@
           Layout = "";
         };
         "Groups/0/Items/2" = {
-          Name = "hazkey";
+          Name = "hazkey-community";
           Layout = "";
         };
         "Groups/0/Items/3" = {
