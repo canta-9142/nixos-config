@@ -55,7 +55,7 @@ rock3b と cubiea5e のディスクイメージは、初回セットアップや
 - JST 03:00 / 15:00 または手動の `update_lock` では、lock 更新 → flake 評価 → 全対象ビルド → 署名公開・検証 → lock の push の順で実行する。
 - main が進んだ場合は、新しい main を元に最大3回やり直す。未検証の lock は push しない。
 
-どちらの CI ジョブも、`nix flake check` と `nix build` を `--max-jobs 3 --cores 5` で実行する。
+`nix flake check` と `nix build` は、通常の CI ジョブでは `--max-jobs 1 --cores 15`、lock 更新ジョブでは `--max-jobs 3 --cores 5` で実行する。
 
 runner は既存の `ryzen-nix-build` を継続利用する。登録ファイルと作業領域も維持する。
 ワークフローは checkout 内の更新スクリプトを使うので、旧インストール済み updater に依存しない。
