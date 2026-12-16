@@ -15,13 +15,15 @@ order = [ "sidebar", "default" ]
         "temp",
         "network_rx",
         "network_tx",
+        "bar_3",
         "bar_2",
         "nix-monitor",
         "widget_2",
         "widget",
         "network",
         "battery",
-        "settings",
+        "screenshot",
+        "notifications",
         "session"
     ]
     margin_ends = 0
@@ -49,6 +51,7 @@ order = [ "sidebar", "default" ]
         "bluetooth",
         "network",
         "battery",
+        "widget_3",
         "control-center",
         "session"
     ]
@@ -184,6 +187,10 @@ widget_order = [ "lockscreen-login-box@DP-1", "lockscreen-login-box@HDMI-A-1", "
 [plugin_settings."avivbintangaringga/nix-monitor"]
 update_command = "nh os switch --update"
 
+[plugin_settings."salemsayed/codexbar-meter"]
+codexbarPath = "codexbar-codex"
+refreshIntervalSec = 300
+
 [plugin_settings."thepunkoff/pomodoro"]
 auto-start-breaks = true
 auto-start-work = true
@@ -200,11 +207,15 @@ enabled = [
     "omerfuyar/keyboard",
     "kenn/keybind-cheatsheet",
     "prponkshe/umbriel-displays",
-    "tordex/stdout"
+    "tordex/stdout",
+    "noctalia/bongocat",
+    "icefish/phone-connect",
+    "samuelskovbakke/calculator-plus",
+    "salemsayed/codexbar-meter"
 ]
 
 [shell]
-avatar_path = "/home/jinji/nixos-config/assets/wallpapers/nix-catppuccin-latte.png"
+avatar_path = "/etc/nixos/assets/wallpapers/nix-catppuccin-latte.png"
 font_family = "Noto Sans CJK JP"
 
     [shell.panel]
@@ -286,10 +297,19 @@ interval = 5
 interval_units = "1"
 type = "tordex/stdout:bar"
 
+[widget.bar_3]
+type = "salemsayed/codexbar-meter:bar"
+
 [widget.battery]
 show_label = false
 
 [widget.brightness]
+show_label = false
+
+[widget.codex-usage]
+type = "salemsayed/codexbar-meter:bar"
+
+[widget.cpu]
 show_label = false
 
 [widget.lid-guard]
@@ -309,16 +329,24 @@ show_label = false
 
 [widget.network_rx]
 network_speed_unit = "mb"
+show_label = false
 
 [widget.network_tx]
 network_speed_unit = "mb"
+show_label = false
 
 [widget.nix-monitor]
 type = "avivbintangaringga/nix-monitor:nix-monitor"
 
+[widget.ram]
+show_label = false
+
 [widget.spacer_2]
 length = 10
 type = "spacer"
+
+[widget.temp]
+show_label = false
 
 [widget.volume]
 show_label = false
@@ -328,3 +356,6 @@ type = "yocraft/qrcode:widget"
 
 [widget.widget_2]
 type = "thepunkoff/pomodoro:widget"
+
+[widget.widget_3]
+type = "samuelskovbakke/calculator-plus:widget"
