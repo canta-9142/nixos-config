@@ -4,6 +4,16 @@ let
     type = "prometheus";
     uid = datasourceUid;
   };
+  diskDevices = ''device=~"nvme[0-9]+n[0-9]+|sd[a-z]+|mmcblk[0-9]+"'';
+  networkDevices = [
+    ''instance=~"rock3b|cubiea5e",device=~"end0|end1"''
+    ''instance="ryzen",device="enp39s0"''
+  ];
+  networkRate =
+    metric:
+    lib.concatMapStringsSep " or " (
+      selector: ''rate(${metric}{job="node",${selector}}[5m])''
+    ) networkDevices;
   metrics = [
     {
       title = "Scrape status";
@@ -56,22 +66,45 @@ let
       unit = "celsius";
     }
     {
-      title = "Filesystem space available";
-      expr = ''node_filesystem_avail_bytes{job="node",fstype=~"ext4|xfs|btrfs|zfs"}'';
-      legend = "{{instance}} {{mountpoint}}";
+      title = "Root filesystem space available";
+      expr = ''node_filesystem_avail_bytes{job="node",mountpoint="/"}'';
       unit = "bytes";
     }
     {
       title = "Disk read and write throughput";
-      expr = ''rate(node_disk_read_bytes_total{job="node"}[5m]) + rate(node_disk_written_bytes_total{job="node"}[5m])'';
-      legend = "{{instance}} {{device}}";
+      targets = [
+        {
+          expr = ''rate(node_disk_read_bytes_total{job="node",${diskDevices}}[5m])'';
+          legend = "{{instance}} {{device}} read";
+        }
+        {
+          expr = ''rate(node_disk_written_bytes_total{job="node",${diskDevices}}[5m])'';
+          legend = "{{instance}} {{device}} write";
+        }
+      ];
       unit = "Bps";
     }
     {
       title = "Network receive and transmit throughput";
-      expr = ''rate(node_network_receive_bytes_total{job="node",device!="lo"}[5m]) + rate(node_network_transmit_bytes_total{job="node",device!="lo"}[5m])'';
-      legend = "{{instance}} {{device}}";
+      targets = [
+        {
+          expr = networkRate "node_network_receive_bytes_total";
+          legend = "{{instance}} {{device}} receive";
+        }
+        {
+          expr = networkRate "node_network_transmit_bytes_total";
+          legend = "{{instance}} {{device}} transmit";
+        }
+      ];
       unit = "Bps";
+    }
+    {
+      title = "Root filesystem used";
+      expr = ''
+        100 * (1 - node_filesystem_avail_bytes{job="node",mountpoint="/"}
+          / node_filesystem_size_bytes{job="node",mountpoint="/"})
+      '';
+      unit = "percent";
     }
   ];
 in
@@ -100,15 +133,13 @@ in
       unit = metric.unit or "none";
       mappings = metric.mappings or [ ];
     };
-    targets = [
-      {
-        inherit datasource;
-        inherit (metric) expr;
-        refId = "A";
-        legendFormat = metric.legend or "{{instance}}";
-        instant = metric.instant or false;
-        range = !(metric.instant or false);
-      }
-    ];
+    targets = lib.imap0 (targetIndex: target: {
+      inherit datasource;
+      inherit (target) expr;
+      refId = builtins.elemAt [ "A" "B" ] targetIndex;
+      legendFormat = target.legend or "{{instance}}";
+      instant = metric.instant or false;
+      range = !(metric.instant or false);
+    }) (metric.targets or [ { inherit (metric) expr; } ]);
   }) metrics;
 }
