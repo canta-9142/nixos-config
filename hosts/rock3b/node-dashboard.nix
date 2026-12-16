@@ -42,6 +42,8 @@ let
         max by (instance) (
           node_thermal_zone_temp{job="node",instance="rock3b",type="cpu-thermal"}
           or
+          node_thermal_zone_temp{job="node",instance="cubiea5e",type=~"cpu[04]-thermal"}
+          or
           (
             node_hwmon_temp_celsius{job="node",instance="ryzen"}
             and on (instance, chip)
