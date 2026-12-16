@@ -24,6 +24,12 @@ in
     restartUnits = [ "grafana.service" ];
   });
 
+  systemd.additionalUpstreamSystemUnits = [ "systemd-time-wait-sync.service" ];
+  systemd.services.grafana = {
+    after = [ "systemd-time-wait-sync.service" ];
+    requires = [ "systemd-time-wait-sync.service" ];
+  };
+
   services.prometheus = {
     enable = true;
     listenAddress = "127.0.0.1";

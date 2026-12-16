@@ -8,7 +8,6 @@ let
   cfg = config.services.forgejo;
   ha = config.homelab.ha.forgejo.enable;
   readyFile = "${cfg.stateDir}/.migration-ready";
-  versionFile = "${cfg.stateDir}/.forgejo-version";
 in
 {
   services.forgejo = {
@@ -56,30 +55,23 @@ in
     forgejo.unitConfig.ConditionPathExists = lib.mkIf (!ha) readyFile;
     forgejo-secrets = {
       unitConfig.ConditionPathExists = lib.mkIf (!ha) readyFile;
-      preStart =
-        lib.optionalString ha ''
-          if ! test "$(cat '${versionFile}')" = '${lib.getVersion cfg.package}'; then
-            echo "The replicated Forgejo data has not been cleared for this Forgejo version" >&2
+      preStart = ''
+        # Require an existing database and keys before the unit runs Forgejo's migrations.
+        for file in \
+          data/forgejo.db \
+          custom/conf/secret_key \
+          custom/conf/internal_token \
+          custom/conf/oauth2_jwt_secret \
+          custom/conf/lfs_jwt_secret \
+          data/ssh/gitea.rsa \
+          data/jwt/private.pem \
+          data/actions_id_token/private.pem; do
+          if ! test -s "${cfg.stateDir}/$file"; then
+            echo "Missing migrated Forgejo file: $file" >&2
             exit 1
           fi
-        ''
-        + ''
-          # Check the migrated database and keys before Forgejo can initialize.
-          for file in \
-            data/forgejo.db \
-            custom/conf/secret_key \
-            custom/conf/internal_token \
-            custom/conf/oauth2_jwt_secret \
-            custom/conf/lfs_jwt_secret \
-            data/ssh/gitea.rsa \
-            data/jwt/private.pem \
-            data/actions_id_token/private.pem; do
-            if ! test -s "${cfg.stateDir}/$file"; then
-              echo "Missing migrated Forgejo file: $file" >&2
-              exit 1
-            fi
-          done
-        '';
+        done
+      '';
     };
     forgejo-dump.unitConfig.ConditionPathExists = lib.mkIf (!ha) readyFile;
   };
