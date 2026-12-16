@@ -12,6 +12,10 @@ let
       Blur = 0.4;
       ParticalBlur = true;
       Font = "Noto Sans CJK JP";
+    }
+    // lib.optionalAttrs (config.security.pam.services.sddm.rules.auth.fprintd.enable or false) {
+      # Submit an empty password to start fingerprint authentication.
+      AllowEmptyPassword = true;
     };
   };
 

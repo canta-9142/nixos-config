@@ -1,5 +1,8 @@
-_:
+{ config, lib, ... }:
 
+let
+  loginAuth = config.security.pam.services.login.rules.auth;
+in
 {
   imports = [
     ./hardware-configuration.nix
@@ -36,6 +39,47 @@ _:
     nsl = "nh os switch --builders '' --max-jobs 10";
   };
   environment.sessionVariables.NH_OS_FLAKE = "/home/jinji/nixos-config#inspiron5425";
+
+  services.fprintd = {
+    enable = true;
+    enablePam = false;
+  };
+
+  # Keep login's account and session rules. In SDDM's auth stack, try the
+  # password first so a correct password never waits for the fingerprint scan.
+  security.pam.services.sddm.rules.auth = lib.mkForce (
+    lib.mapAttrs
+      (
+        _: rule:
+        removeAttrs rule [
+          "name"
+          "args"
+        ]
+      )
+      (
+        loginAuth
+        // {
+          unix-early = loginAuth.unix-early // {
+            settings = loginAuth.unix-early.settings // {
+              nullok = false;
+            };
+          };
+          unix = loginAuth.unix // {
+            settings = loginAuth.unix.settings // {
+              nullok = false;
+            };
+          };
+          fprintd = loginAuth.fprintd // {
+            enable = true;
+            order = loginAuth.unix.order + 1;
+            settings = {
+              max-tries = 1;
+              timeout = 10;
+            };
+          };
+        }
+      )
+  );
 
   networking.hostName = "inspiron5425";
   # Forgejo's migrated host key on Mesh port 2222; separate from management SSH.
