@@ -108,10 +108,12 @@ ha
 
     with subtest("The two diskful nodes retain quorum when the witness is unreachable"):
         isolate_replication(ryzen)
-        cubiea5e.wait_until_fails(connected)
+        for node in (rock3b, cubiea5e):
+            node.wait_until_fails(connected)
         cubiea5e.succeed(quorate, "echo witness-offline >> /mnt/phase3/marker", "sync -f /mnt/phase3")
         ryzen.succeed("nft delete table inet drbd_partition")
-        cubiea5e.wait_until_succeeds(connected)
+        for node in (rock3b, cubiea5e, ryzen):
+            node.wait_until_succeeds(connected)
 
     with subtest("A partition without quorum rejects writes and a stale replica cannot promote"):
         cubiea5e.succeed("umount /mnt/phase3", "LC_ALL=C dd if=/dev/drbd0 of=/dev/null iflag=direct bs=512 count=1")

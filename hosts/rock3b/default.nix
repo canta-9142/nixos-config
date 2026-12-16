@@ -20,6 +20,7 @@
   homelab.ha = {
     member.enable = true;
     sbd.enable = true;
+    forgejo.enable = true;
   };
 
   programs.direnv.enable = true;

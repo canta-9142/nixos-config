@@ -20,7 +20,6 @@
       # Podman 5.8.7 rejects archive paths through Debian's /var/run -> /run.
       # https://github.com/podman-container-tools/podman/issues/29805
       settings = {
-        server.connections.default.url = "http://192.168.11.101:3000";
         runner = {
           labels = [ "ryzen-web-build:docker://docker.io/library/node:22-alpine" ];
           capacity = 1;

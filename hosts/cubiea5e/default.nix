@@ -8,6 +8,7 @@
     ./initrd-nvme.nix
     ./monitoring.nix
     ../../modules/system/server
+    ../../modules/system/server/forgejo.nix
     ../../modules/system/server/ha/site.nix
     ../../modules/system/cloudflare-warp.nix
   ];
@@ -15,6 +16,7 @@
   homelab.ha = {
     member.enable = true;
     sbd.enable = true;
+    forgejo.enable = true;
   };
 
   networking = {

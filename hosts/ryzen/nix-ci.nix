@@ -69,7 +69,6 @@ in
       trace
     ];
     settings = {
-      server.connections.default.url = "http://192.168.11.101:3000";
       runner = {
         labels = [ "ryzen-nix-build:host" ];
         capacity = 1;

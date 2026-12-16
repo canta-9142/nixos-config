@@ -1,4 +1,13 @@
-{ lib, ... }:
+{ config, lib, ... }:
+let
+  ha = config.homelab.ha;
+  runnerOrigin =
+    if ha.forgejo.routeViaVip then
+      ha.forgejo.vip
+    else
+      (lib.findFirst (node: node.name == "rock3b") null ha.member.nodes).address;
+  runnerUrl = "http://${runnerOrigin}:3000";
+in
 {
   imports = [
     ../../users/jinji/server.nix
@@ -19,7 +28,10 @@
     ./nix-builder.nix
   ];
 
-  homelab.ha.witness.enable = true;
+  homelab.ha = {
+    witness.enable = true;
+    forgejo.routeViaVip = true;
+  };
 
   networking = {
     hostName = "ryzen";
@@ -28,9 +40,15 @@
     firewall.enable = true;
   };
 
-  services.caddy = {
-    enableReload = false;
-    globalConfig = "admin off";
+  services = {
+    caddy = {
+      enableReload = false;
+      globalConfig = "admin off";
+    };
+    forgejo-runner.instances = {
+      nix.settings.server.connections.default.url = runnerUrl;
+      web.settings.server.connections.default.url = runnerUrl;
+    };
   };
 
   boot = {

@@ -2,6 +2,7 @@
   config,
   lib,
   inputs,
+  pkgs,
   ...
 }:
 let
@@ -16,6 +17,7 @@ let
     }
   ];
   witness = "192.168.11.201";
+  forgejoVip = "192.168.11.231";
   interfaces = {
     rock3b = "end0";
     cubiea5e = "end1";
@@ -23,13 +25,15 @@ let
 in
 {
   imports = [
+    ./forgejo.nix
     ./member.nix
     ./probe.nix
     ./sbd.nix
     ./witness.nix
-    (import ./drbd-probe.nix {
+    (import ./drbd.nix {
+      resource = "forgejo";
       interface = interfaces.${config.networking.hostName} or "enp39s0";
-      size = "128M";
+      size = "16G";
       nodes = {
         rock3b = {
           id = 0;
@@ -60,18 +64,34 @@ in
   ];
 
   homelab.ha = {
+    forgejo.vip = forgejoVip;
     member = {
       inherit nodes witness;
       interface = interfaces.${config.networking.hostName} or "";
     };
     probe = {
       inherit interfaces;
-      address = if config.homelab.ha.member.enable then "192.168.11.231" else null;
+      address = if config.homelab.ha.member.enable then forgejoVip else null;
     };
     witness = {
       address = witness;
       interface = "enp39s0";
       clients = map (node: node.address) nodes;
+    };
+  };
+
+  systemd.services.forgejo-drbd-witness = lib.mkIf (config.networking.hostName == "ryzen") {
+    description = "Diskless DRBD quorum witness for Forgejo";
+    wantedBy = [ "multi-user.target" ];
+    wants = [ "network-online.target" ];
+    after = [ "network-online.target" ];
+    path = [ pkgs.kmod ];
+    restartIfChanged = false;
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = "${pkgs.drbd}/bin/drbdadm adjust forgejo";
+      ExecStop = "${pkgs.drbd}/bin/drbdadm down forgejo";
     };
   };
 

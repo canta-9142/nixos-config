@@ -6,6 +6,8 @@
 }:
 let
   cfg = config.services.forgejo;
+  ha = config.homelab.ha.forgejo;
+  tunnelOrigin = if ha.routeViaVip then ha.vip else "127.0.0.1";
   readyFile = "${cfg.stateDir}/.migration-ready";
   # Locally managed tunnel: ryzen-homelab.
   # Never reuse the ROCK tunnel: it also carries the existing website and SSH.
@@ -25,7 +27,7 @@ let
           {
             hostname = "git.floating-gate.com";
             path = "^/ssh$";
-            service = "ssh://127.0.0.1:2222";
+            service = "ssh://${tunnelOrigin}:2222";
           }
         ]
         ++ lib.mapAttrsToList (
@@ -125,7 +127,7 @@ in
     tunnels.${tunnelId} = {
       credentialsFile = "/var/lib/cloudflared/${tunnelId}.json";
       ingress = {
-        "git.floating-gate.com" = "http://127.0.0.1:3000";
+        "git.floating-gate.com" = "http://${tunnelOrigin}:3000";
         "ssh.floating-gate.com" = "ssh://127.0.0.1:22";
       };
       default = "http_status:404";
