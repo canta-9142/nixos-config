@@ -38,7 +38,10 @@ in
         DISABLE_REGISTRATION = true;
         SHOW_REGISTRATION_BUTTON = false;
       };
-      actions.ENABLED = true;
+      actions = {
+        ENABLED = true;
+        ENDLESS_TASK_TIMEOUT = "12h";
+      };
       log.LEVEL = "Info";
     };
 
