@@ -59,6 +59,7 @@
     kicad
     ltspice
     arduino-ide
+    processing
     kooha
     pympress
     github-desktop
