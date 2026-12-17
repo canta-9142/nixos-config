@@ -11,7 +11,27 @@
     "video"
   ];
   home-manager = {
-    users.jinji = import ./home.nix;
+    users.jinji =
+      {
+        config,
+        lib,
+        pkgs,
+        ...
+      }:
+      {
+        imports = [ ./home.nix ];
+
+        # Keep the preferences file writable by Processing.
+        home.activation.processingFileChooser = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+          preferences=${lib.escapeShellArg "${config.xdg.configHome}/processing/preferences.txt"}
+          run mkdir -p -- "$(dirname -- "$preferences")"
+          if ${pkgs.gnugrep}/bin/grep -qs '^chooser\.files\.native=' "$preferences"; then
+            run ${pkgs.gnused}/bin/sed -i 's/^chooser\.files\.native=.*/chooser.files.native=false/' "$preferences"
+          else
+            run tee -a -- "$preferences" >/dev/null <<< $'\nchooser.files.native=false'
+          fi
+        '';
+      };
     useGlobalPkgs = true;
     useUserPackages = true;
     extraSpecialArgs = { inherit inputs; };
