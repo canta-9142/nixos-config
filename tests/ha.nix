@@ -182,7 +182,7 @@ in
         ryzen.succeed("systemctl stop corosync-qnetd")
         rock3b.wait_until_fails("corosync-quorumtool -s >/dev/null")
         rock3b.wait_until_succeeds(inactive)
-        rock3b.succeed(no_vip)
+        rock3b.wait_until_succeeds(no_vip)
         ryzen.fail(client)
   ''
   + lib.optionalString (!bootstrapOnly && disklessSbd) ''
