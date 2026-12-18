@@ -1,5 +1,25 @@
-_:
+{ config, lib, ... }:
 
+let
+  promptHosts = {
+    ryzen = {
+      label = "RYZEN";
+      background = "red";
+      foreground = "black";
+    };
+    rock3b = {
+      label = "ROCK 3B";
+      background = "green";
+      foreground = "black";
+    };
+    cubiea5e = {
+      label = "CUBIE A5E";
+      background = "yellow";
+      foreground = "black";
+    };
+  };
+  promptHost = promptHosts.${config.networking.hostName} or null;
+in
 {
   programs.fish = {
     enable = true;
@@ -13,6 +33,35 @@ _:
       '';
       "....".body = ''
         cd "../../../$argv[1]"
+      '';
+    }
+    // lib.optionalAttrs (promptHost != null) {
+      fish_prompt.body = ''
+        set -l last_status $status
+        set -l label '━━━  ${promptHost.label}  '
+        set_color --bold --background ${promptHost.background} ${promptHost.foreground}
+        printf '%s' "$label"
+        set -l remaining (math "$COLUMNS - 1 - "(string length --visible -- "$label"))
+        if test "$remaining" -gt 0
+          string repeat --count "$remaining" --no-newline -- '━'
+        end
+        set_color normal
+        printf '\n'
+
+        if test "$last_status" -ne 0
+          set_color red
+          printf '[%s] ' "$last_status"
+          set_color normal
+        end
+        printf '%s' (prompt_pwd)
+        if fish_is_root_user
+          printf ' # '
+        else
+          printf ' ❯ '
+        end
+      '';
+      fish_title.body = ''
+        printf '%s' '${promptHost.label}'
       '';
     };
 
