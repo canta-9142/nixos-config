@@ -53,7 +53,7 @@ in
           printf '[%s] ' "$last_status"
           set_color normal
         end
-        printf '%s' (prompt_pwd)
+        printf '%s@%s %s' "$USER" (prompt_hostname) (prompt_pwd)
         if fish_is_root_user
           printf ' # '
         else
