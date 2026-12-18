@@ -118,7 +118,10 @@ in
       // (
         if isRyzen then
           {
-            extensions.file_storage.directory = "/var/lib/opentelemetry-collector";
+            extensions.file_storage = {
+              directory = "/var/lib/opentelemetry-collector";
+              create_directory = true;
+            };
           }
         else
           {
