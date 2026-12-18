@@ -6,7 +6,7 @@
 {
   imports = [
     ../../modules/system/server/node-exporter.nix
-    ./ci-monitoring.nix
+    ../../modules/system/server/nix-ci-monitoring.nix
     ../../modules/system/server/grafana-nodes.nix
   ];
 

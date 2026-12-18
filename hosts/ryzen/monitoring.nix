@@ -2,6 +2,7 @@
 {
   imports = [
     ../../modules/system/server/grafana-nodes.nix
+    ../../modules/system/server/nix-ci-monitoring.nix
     ../../modules/system/server/node-exporter.nix
     inputs.nix-exporter.nixosModules.default
   ];

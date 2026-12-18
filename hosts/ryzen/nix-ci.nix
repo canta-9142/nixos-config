@@ -83,7 +83,7 @@ in
       HOME = lib.mkForce "/var/lib/gitea-runner-nix/nix";
       NIX_REMOTE = "daemon";
       NIX_CI_METRICS_DIR = liveDirectory;
-      NIX_CI_OTLP_ENDPOINT = "http://192.168.11.101:4318/v1/traces";
+      NIX_CI_OTLP_ENDPOINT = "http://127.0.0.1:4318/v1/traces";
     };
     unitConfig.ConditionPathExists = [
       "/etc/forgejo-runner/nix.env"

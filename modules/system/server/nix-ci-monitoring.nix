@@ -1,5 +1,15 @@
-{ lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
+  isRyzen = config.networking.hostName == "ryzen";
+  rockAddress = "192.168.11.101";
+  ryzenAddress = "192.168.11.201";
+  metricsAddress = if isRyzen then "127.0.0.1" else ryzenAddress;
+  otlpPort = "4318";
   retentionDays = 7;
   traceRetention = "${toString (retentionDays * 24)}h";
   historyPort = 3210;
@@ -53,7 +63,7 @@ in
       wantedBy = [ "multi-user.target" ];
       after = [ "tempo.service" ];
       serviceConfig = {
-        ExecStart = "${pkgs.python3}/bin/python3 ${../../scripts/nix-ci-history.py} --port ${toString historyPort} --tempo-url http://127.0.0.1:3200 --retention-days ${toString retentionDays}";
+        ExecStart = "${pkgs.python3}/bin/python3 ${../../../scripts/nix-ci-history.py} --port ${toString historyPort} --tempo-url http://127.0.0.1:3200 --retention-days ${toString retentionDays}";
         DynamicUser = true;
         Restart = "on-failure";
       };
@@ -69,19 +79,52 @@ in
   services = {
     opentelemetry-collector = {
       enable = true;
+      package = lib.mkIf isRyzen pkgs.opentelemetry-collector-contrib;
       settings = {
-        receivers.otlp.protocols.http.endpoint = "192.168.11.101:4318";
-        processors.batch = { };
-        exporters.otlp_grpc = {
-          endpoint = "127.0.0.1:4417";
-          tls.insecure = true;
+        receivers.otlp.protocols.http.endpoint = "${
+          if isRyzen then "127.0.0.1" else rockAddress
+        }:${otlpPort}";
+        exporters = {
+          otlp_grpc = {
+            endpoint = "127.0.0.1:4417";
+            tls.insecure = true;
+          }
+          // lib.optionalAttrs isRyzen {
+            sending_queue.storage = "file_storage";
+          };
+        }
+        // lib.optionalAttrs isRyzen {
+          "otlp_http/rock3b" = {
+            endpoint = "http://${rockAddress}:${otlpPort}";
+            sending_queue = {
+              storage = "file_storage";
+              queue_size = 4096;
+            };
+            retry_on_failure.max_elapsed_time = "1h";
+          };
         };
-        service.pipelines.traces = {
-          receivers = [ "otlp" ];
-          processors = [ "batch" ];
-          exporters = [ "otlp_grpc" ];
+        service = {
+          pipelines.traces = {
+            receivers = [ "otlp" ];
+            # On Ryzen, send each request to the persistent queues before acknowledging it.
+            processors = lib.optional (!isRyzen) "batch";
+            exporters = [ "otlp_grpc" ] ++ lib.optional isRyzen "otlp_http/rock3b";
+          };
+        }
+        // lib.optionalAttrs isRyzen {
+          extensions = [ "file_storage" ];
         };
-      };
+      }
+      // (
+        if isRyzen then
+          {
+            extensions.file_storage.directory = "/var/lib/opentelemetry-collector";
+          }
+        else
+          {
+            processors.batch = { };
+          }
+      );
     };
 
     prometheus.scrapeConfigs = [
@@ -91,7 +134,7 @@ in
         scrape_timeout = "4s";
         static_configs = [
           {
-            targets = [ "192.168.11.201:9100" ];
+            targets = [ "${metricsAddress}:9100" ];
             labels.instance = "ryzen";
           }
         ];
@@ -109,7 +152,7 @@ in
         scrape_timeout = "4s";
         static_configs = [
           {
-            targets = [ "192.168.11.201:9110" ];
+            targets = [ "${metricsAddress}:9110" ];
             labels.instance = "ryzen";
           }
         ];
@@ -156,7 +199,7 @@ in
     };
   };
 
-  networking.firewall.extraInputRules = ''
-    ip saddr 192.168.11.201 ip daddr 192.168.11.101 tcp dport 4318 accept
+  networking.firewall.extraInputRules = lib.mkIf (!isRyzen) ''
+    ip saddr ${ryzenAddress} ip daddr ${rockAddress} tcp dport ${otlpPort} accept
   '';
 }
