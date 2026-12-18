@@ -42,7 +42,8 @@ jobs:
         run: |
           set -euo pipefail
           source scripts/ci-trace.sh
-          ci_trace job build-and-publish bash scripts/build-nix-cache.sh
+          ci_trace job build-and-publish nix shell --inputs-from . nixpkgs#curl \
+            --command bash scripts/build-nix-cache.sh
 
   update-lock:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.update_lock)
