@@ -10,6 +10,10 @@ You may create or edit the root `flake.nix` without asking for confirmation. For
 
 Unless the user explicitly asks you to implement, fix, add, update, or otherwise modify something, do not change files. Limit your response to explanations and proposed changes.
 
+## Commit messages
+
+Before committing, review the repository history for changes of the same kind. Follow their commit message format, including the type prefix and scope where used. For example, use `fix(ci): ...` for CI fixes and `feat(ci): ...` for CI features.
+
 ## Validation
 
 After changing Nix files, run the following checks when applicable:
