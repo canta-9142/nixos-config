@@ -21,6 +21,7 @@ let
     text = ''
       export CACHE_UPDATE_TARGETS_FILE=${../../scripts/nix-cache-targets}
       export CACHE_UPDATE_TRACE_HELPER=${../../scripts/ci-trace.sh}
+      export CACHE_UPDATE_VERIFY_HELPER=${../../scripts/verify-nix-cache.sh}
     ''
     + builtins.readFile ../../scripts/update-nix-cache.sh;
   };

@@ -3,8 +3,8 @@ set -euo pipefail
 
 # shellcheck source=/dev/null
 source "${CACHE_UPDATE_TRACE_HELPER:-$(dirname "${BASH_SOURCE[0]}")/ci-trace.sh}"
-# shellcheck source=scripts/verify-nix-cache.sh
-source "$(dirname "${BASH_SOURCE[0]}")/verify-nix-cache.sh"
+# shellcheck source=/dev/null
+source "${CACHE_UPDATE_VERIFY_HELPER:-$(dirname "${BASH_SOURCE[0]}")/verify-nix-cache.sh}"
 
 : "${CACHE_UPDATE_TOKEN:?Run from the scheduled Actions job}"
 : "${CACHE_UPDATE_RUN_URL:?Missing workflow run URL}"
