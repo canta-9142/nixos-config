@@ -4,18 +4,15 @@ let
   promptHosts = {
     ryzen = {
       label = "RYZEN";
-      background = "red";
-      foreground = "black";
+      color = "red";
     };
     rock3b = {
       label = "ROCK 3B";
-      background = "green";
-      foreground = "black";
+      color = "green";
     };
     cubiea5e = {
       label = "CUBIE A5E";
-      background = "yellow";
-      foreground = "black";
+      color = "yellow";
     };
   };
   promptHost = promptHosts.${config.networking.hostName} or null;
@@ -39,7 +36,7 @@ in
       fish_prompt.body = ''
         set -l last_status $status
         set -l label '━━━  ${promptHost.label}  '
-        set_color --bold --background ${promptHost.background} ${promptHost.foreground}
+        set_color --bold ${promptHost.color}
         printf '%s' "$label"
         set -l remaining (math "$COLUMNS - 1 - "(string length --visible -- "$label"))
         if test "$remaining" -gt 0
@@ -50,10 +47,10 @@ in
 
         if test "$last_status" -ne 0
           set_color red
-          printf '[%s] ' "$last_status"
+          printf ' [%s]' "$last_status"
           set_color normal
         end
-        printf '%s@%s %s' "$USER" (prompt_hostname) (prompt_pwd)
+        printf ' %s %s' "$USER" (prompt_pwd)
         if fish_is_root_user
           printf ' # '
         else
