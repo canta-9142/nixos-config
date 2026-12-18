@@ -63,6 +63,7 @@ in
     hostPackages = with pkgs; [
       bash
       coreutils
+      curl
       gitMinimal
       nodejs_22
       config.nix.package

@@ -55,6 +55,15 @@ let
       cd ${mirrorDir}
       exec 9>.lock
       flock 9
+      remote="rsync://${source}:${port}/cache/"
+      if [[ -f current/mirror-generation ]]; then
+        generation=$(mktemp .generation.XXXXXX)
+        trap 'rm -f -- "$generation"' EXIT
+        rsync --contimeout=10 --timeout=15 "''${remote}mirror-generation" "$generation"
+        if cmp -s "$generation" current/mirror-generation; then
+          exit 0
+        fi
+      fi
       mkdir -p .incoming
       previous=$(readlink current || true)
       link=()
@@ -62,7 +71,7 @@ let
         link=(--link-dest="../$previous")
       fi
       rsync -rt --delete-delay --partial-dir=.partial --contimeout=10 --timeout=60 \
-        "''${link[@]}" "rsync://${source}:${port}/cache/" .incoming/
+        "''${link[@]}" "$remote" .incoming/
       python ${script} verify-snapshot .incoming
       nix store verify --store "file://$PWD/.incoming" --recursive --no-contents \
         --sigs-needed 1 --option trusted-public-keys ${lib.escapeShellArg cacheKey} \
@@ -133,6 +142,9 @@ in
       };
     })
     (lib.mkIf cfg.mirror.enable {
+      networking.firewall.extraInputRules = ''
+        ip saddr ${source} ip daddr ${mirror} tcp dport 8081 accept
+      '';
       users.groups.nix-cache-mirror = { };
       users.users.nix-cache-mirror = {
         isSystemUser = true;
@@ -158,14 +170,18 @@ in
           wantedBy = [ "timers.target" ];
           unitConfig.ConditionPathExists = "${mirrorDir}/current/nix-cache-info";
           timerConfig = {
-            OnBootSec = "5min";
-            OnUnitInactiveSec = "30min";
+            OnBootSec = "30s";
+            OnUnitInactiveSec = "30s";
+            AccuracySec = "5s";
           };
         };
       };
 
       services.caddy.virtualHosts."http://:8081" = {
-        listenAddresses = [ "127.0.0.1" ];
+        listenAddresses = [
+          "127.0.0.1"
+          mirror
+        ];
         logFormat = "output stderr";
         extraConfig = ''
           root * ${mirrorDir}/current

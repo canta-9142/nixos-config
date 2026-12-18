@@ -1,4 +1,9 @@
-{ config, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   cacheRoot = "/srv/nix-cache";
   secretKey = "/var/lib/nix-cache/signing-key";
@@ -49,6 +54,13 @@ let
       flock 9
       nix copy --to 'file://${cacheRoot}?secret-key=${secretKey}&compression=zstd' "$@"
       python ${retentionScript} record --group "$group" "$@"
+      ${lib.optionalString config.services.nix-cache-replication.export.enable ''
+        # The snapshot service takes the same lock.
+        flock -u 9
+        if ! ${pkgs.systemd}/bin/systemctl start nix-cache-export-snapshot.service; then
+          echo "Cache mirror export is pending; the snapshot timer will retry." >&2
+        fi
+      ''}
     '';
   };
   gc = pkgs.writeShellApplication {

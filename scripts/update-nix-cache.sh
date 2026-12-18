@@ -3,6 +3,8 @@ set -euo pipefail
 
 # shellcheck source=/dev/null
 source "${CACHE_UPDATE_TRACE_HELPER:-$(dirname "${BASH_SOURCE[0]}")/ci-trace.sh}"
+# shellcheck source=scripts/verify-nix-cache.sh
+source "$(dirname "${BASH_SOURCE[0]}")/verify-nix-cache.sh"
 
 : "${CACHE_UPDATE_TOKEN:?Run from the scheduled Actions job}"
 : "${CACHE_UPDATE_RUN_URL:?Missing workflow run URL}"
@@ -59,10 +61,7 @@ for attempt in 1 2 3; do
   jq -er '[.[].outputs[]] | unique | .[]' build-results.json > build-paths.txt
   mapfile -t store_paths < build-paths.txt
   ci_trace step 'Publish signed closures' sudo -n /run/current-system/sw/bin/nix-cache-publish --group "$group" "${store_paths[@]}"
-  test -s "$public_key_file"
-  ci_trace nix 'nix store verify' nix store verify --no-contents --recursive --sigs-needed 1 \
-    --store https://cache.floating-gate.com \
-    --option trusted-public-keys "$(cat "$public_key_file")" "${store_paths[@]}"
+  verify_nix_cache "$public_key_file" "${store_paths[@]}"
 
   if [[ $candidate == "$base" ]]; then
     # Even without a lock change, do not report verification for an outdated tip.
