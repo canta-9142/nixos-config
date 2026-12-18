@@ -12,6 +12,7 @@ in
   imports = [
     ../../users/jinji/server.nix
     ./hardware-configuration.nix
+    ./fan-control.nix
     ./storage.nix
     ./storage-health
     ./forgejo.nix
