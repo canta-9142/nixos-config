@@ -8,13 +8,17 @@ let
   cfg = config.homelab.ha.member;
   corosync = config.services.corosync;
   localNode = lib.findFirst (node: node.name == config.networking.hostName) null cfg.nodes;
-  peer = lib.findFirst (node: node.name != config.networking.hostName) null cfg.nodes;
+  peers = lib.filter (node: node.name != config.networking.hostName) cfg.nodes;
+  hasQDevice = cfg.witness != null;
 in
 {
   options.homelab.ha.member = {
-    enable = lib.mkEnableOption "the two-node Pacemaker cluster";
+    enable = lib.mkEnableOption "the Pacemaker cluster";
     interface = lib.mkOption { type = lib.types.str; };
-    witness = lib.mkOption { type = lib.types.str; };
+    witness = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+    };
     qdeviceSyncTimeoutMs = lib.mkOption {
       type = lib.types.nullOr lib.types.ints.positive;
       default = null;
@@ -35,8 +39,8 @@ in
   config = lib.mkIf cfg.enable {
     assertions = [
       {
-        assertion = builtins.length cfg.nodes == 2 && localNode != null && peer != null;
-        message = "The HA cluster requires exactly two members, including this host.";
+        assertion = localNode != null && builtins.length cfg.nodes == (if hasQDevice then 2 else 3);
+        message = "The HA cluster requires two members with QDevice or three voting members, including this host.";
       }
     ];
 
@@ -70,46 +74,49 @@ in
       quorum {
         provider: corosync_votequorum
         wait_for_all: 1
-        device {
-          model: net
-          votes: 1${
-            lib.optionalString (
-              cfg.qdeviceSyncTimeoutMs != null
-            ) "\n          sync_timeout: ${toString cfg.qdeviceSyncTimeoutMs}"
+        ${lib.optionalString hasQDevice ''
+          device {
+            model: net
+            votes: 1${
+              lib.optionalString (
+                cfg.qdeviceSyncTimeoutMs != null
+              ) "\n          sync_timeout: ${toString cfg.qdeviceSyncTimeoutMs}"
+            }
+            net {
+              host: ${cfg.witness}
+              algorithm: ffsplit
+              tie_breaker: lowest
+              tls: required
+            }
           }
-          net {
-            host: ${cfg.witness}
-            algorithm: ffsplit
-            tie_breaker: lowest
-            tls: required
-          }
-        }
+        ''}
       }
       logging {
         to_syslog: yes
       }
     '';
 
-    networking.firewall.extraInputRules = lib.mkIf (localNode != null && peer != null) ''
-      iifname "${cfg.interface}" ip saddr ${peer.address} ip daddr ${localNode.address} udp dport 5405 accept
+    networking.firewall.extraInputRules = lib.mkIf (localNode != null && peers != [ ]) ''
+      iifname "${cfg.interface}" ip saddr { ${
+        lib.concatMapStringsSep ", " (node: node.address) peers
+      } } ip daddr ${localNode.address} udp dport 5405 accept
     '';
 
-    environment.systemPackages = [
+    environment.systemPackages = lib.optionals hasQDevice [
       pkgs.corosync-qdevice
       pkgs.nss.tools
     ];
-    systemd.tmpfiles.rules = [ "d /etc/corosync/qdevice/net 0700 root root -" ];
+    systemd.tmpfiles.rules = lib.optionals hasQDevice [
+      "d /etc/corosync/qdevice/net 0700 root root -"
+    ];
     systemd.services = {
       corosync = {
-        wants = [
-          "network-online.target"
-          "corosync-qdevice.service"
-        ];
+        wants = [ "network-online.target" ] ++ lib.optional hasQDevice "corosync-qdevice.service";
         after = [ "network-online.target" ];
         restartIfChanged = false;
         serviceConfig.ExecStartPre = "${pkgs.coreutils}/bin/test -s /etc/corosync/authkey";
       };
-      corosync-qdevice = {
+      corosync-qdevice = lib.mkIf hasQDevice {
         description = "Corosync quorum device";
         after = [ "corosync.service" ];
         requires = [ "corosync.service" ];

@@ -1,6 +1,6 @@
 """Retain recent published closures in the file binary cache, independently of the store.
 
-Both callers must hold /run/lock/nix-cache-publish.lock.
+Publication, garbage collection and export must hold /run/lock/nix-cache-publish.lock.
 """
 
 import argparse
@@ -9,6 +9,7 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import tempfile
 import time
 
@@ -157,6 +158,69 @@ def collect(cache, state_path, now, dry_run=False):
         save_state(state_path, state)
 
 
+def publish_snapshot(destination, staging):
+    (staging / "mirror-generation").write_text(staging.name + "\n")
+    previous = (destination / "current").resolve()
+    published = staging.with_name(staging.name.replace(".staging-", "generation-", 1))
+    staging.rename(published)
+    pending = destination / ".next"
+    pending.unlink(missing_ok=True)
+    pending.symlink_to(published.name)
+    pending.replace(destination / "current")
+    for generation in destination.glob("generation-*"):
+        if generation not in (published, previous):
+            shutil.rmtree(generation)
+
+
+def snapshot(cache, state_path, destination, now, dry_run):
+    latest = {publication_group(entry): entry for entry in load_state(state_path, now)["publications"]}
+    roots = sorted({root for entry in latest.values() for root in entry["roots"]})
+    if not roots:
+        raise ValueError("No successful cache publication is available")
+    if (cache / "nar").is_symlink():
+        raise ValueError("The cache NAR directory must not be a symlink")
+    metadata, nars = closure(cache, roots)
+    files = {Path("nix-cache-info"), *(Path(f"{name}.narinfo") for name in metadata)}
+    files.update(nar.relative_to(cache) for nar in nars)
+    size = sum((cache / name).stat().st_size for name in files)
+    print(f"Latest cache publications: {len(latest)} groups, {len(files)} files, {size / 2**30:.2f} GiB")
+    if dry_run:
+        return
+
+    current = destination / "current"
+    manifest = "\n".join(roots) + "\n"
+    if (
+        (current / "mirror-roots").is_file()
+        and (current / "mirror-roots").read_text() == manifest
+        and all((current / name).exists() and (current / name).samefile(cache / name) for name in files)
+    ):
+        return
+    with tempfile.TemporaryDirectory(dir=destination, prefix=".staging-") as directory:
+        staging = Path(directory)
+        staging.chmod(0o755)
+        (staging / "nar").mkdir()
+        for name in files:
+            source = cache / name
+            if source.is_symlink() or not source.is_file():
+                raise ValueError(f"Invalid cache entry: {source}")
+            os.link(source, staging / name)
+        (staging / "mirror-roots").write_text(manifest)
+        publish_snapshot(destination, staging)
+
+
+def verify_snapshot(cache):
+    if not (cache / "nix-cache-info").is_file() or (cache / "nar").is_symlink():
+        raise ValueError("Malformed binary cache snapshot")
+    roots = (cache / "mirror-roots").read_text().splitlines()
+    if not roots:
+        raise ValueError("The binary cache snapshot is empty")
+    metadata, _ = closure(cache, roots)
+    for name in metadata:
+        info = read_fields(cache / f"{name}.narinfo")
+        if (cache / info["URL"]).stat().st_size != int(info["FileSize"]):
+            raise ValueError(f"Incomplete cached NAR: {info['URL']}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -164,13 +228,21 @@ def main():
     record_parser.add_argument("--group", default="nixos-config")
     record_parser.add_argument("roots", nargs="+")
     commands.add_parser("gc").add_argument("--dry-run", action="store_true")
+    export_parser = commands.add_parser("snapshot")
+    export_parser.add_argument("destination", type=Path)
+    export_parser.add_argument("--dry-run", action="store_true")
+    commands.add_parser("verify-snapshot").add_argument("directory", type=Path)
     args = parser.parse_args()
     cache = Path("/srv/nix-cache")
     state = Path("/var/lib/nix-cache/publications.json")
     if args.command == "record":
         record(cache, state, args.roots, time.time(), args.group)
-    else:
+    elif args.command == "gc":
         collect(cache, state, time.time(), args.dry_run)
+    elif args.command == "snapshot":
+        snapshot(cache, state, args.destination, time.time(), args.dry_run)
+    else:
+        verify_snapshot(args.directory)
 
 
 if __name__ == "__main__":

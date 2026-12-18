@@ -19,6 +19,7 @@ in
     ./runner.nix
     ./web.nix
     ./nix-cache.nix
+    ../../modules/system/server/nix-cache-replication.nix
     ./nix-ci.nix
     ./monitoring.nix
     ../../modules/system/server
@@ -29,7 +30,6 @@ in
   ];
 
   homelab.ha = {
-    witness.enable = true;
     forgejo.routeViaVip = true;
   };
 
@@ -41,6 +41,7 @@ in
   };
 
   services = {
+    nix-cache-replication.export.enable = true;
     caddy = {
       enableReload = false;
       globalConfig = "admin off";

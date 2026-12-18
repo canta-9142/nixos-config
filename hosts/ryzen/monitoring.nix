@@ -1,6 +1,7 @@
 { config, inputs, ... }:
 {
   imports = [
+    ../../modules/system/server/grafana-nodes.nix
     ../../modules/system/server/node-exporter.nix
     inputs.nix-exporter.nixosModules.default
   ];

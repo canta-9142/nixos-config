@@ -64,15 +64,17 @@ in
     }
   '';
 
-  systemd.services.pacemaker = lib.mkIf (local.disk != "none") {
-    # Pacemaker supplies crm_master for the OCF DRBD agent.
-    environment.HA_SBIN_DIR = "${config.services.pacemaker.package}/bin";
-    path = [
-      config.services.pacemaker.package
-      pkgs.e2fsprogs
-      pkgs.drbd
-      pkgs.kmod
-      pkgs.psmisc
-    ];
-  };
+  systemd.services.pacemaker =
+    lib.mkIf (local.disk != "none" || (config.homelab.ha.member.enable or false))
+      {
+        # Pacemaker supplies crm_master for the OCF DRBD agent.
+        environment.HA_SBIN_DIR = "${config.services.pacemaker.package}/bin";
+        path = [
+          config.services.pacemaker.package
+          pkgs.e2fsprogs
+          pkgs.drbd
+          pkgs.kmod
+          pkgs.psmisc
+        ];
+      };
 }

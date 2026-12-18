@@ -29,7 +29,7 @@ let
         }
         {
           hostname = grafana.domain;
-          service = "http://${grafana.http_addr}:${toString grafana.http_port}";
+          service = "http://127.0.0.1:${toString grafana.http_port}";
         }
         { service = "http_status:404"; }
       ];

@@ -8,10 +8,18 @@
     ./initrd-nvme.nix
     ./monitoring.nix
     ../../modules/system/server
+    ../../modules/system/server/floating-gate-web.nix
+    ../../modules/system/server/floating-gate-replication.nix
+    ../../modules/system/server/nix-cache-replication.nix
     ../../modules/system/server/forgejo.nix
     ../../modules/system/server/ha/site.nix
     ../../modules/system/cloudflare-warp.nix
   ];
+
+  services = {
+    floating-gate-replication.pull.enable = true;
+    nix-cache-replication.mirror.enable = true;
+  };
 
   homelab.ha = {
     member.enable = true;

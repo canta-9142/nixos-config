@@ -21,7 +21,9 @@ let
     ${pkgs.util-linux}/bin/findmnt --noheadings --nocanonicalize --types ext4 \
       --mountpoint '${stateDir}' --source '${device}' >/dev/null
   '';
-  rockAddress = (lib.findFirst (node: node.name == "rock3b") null member.nodes).address;
+  tunnelSources = lib.unique (
+    map (node: node.address) member.nodes ++ lib.optional (member.witness != null) member.witness
+  );
   vipInterfaces = lib.concatMapStrings (node: ''
     <instance_attributes id="forgejo-vip-${node.name}">
       <rule id="forgejo-vip-rule-${node.name}" score="INFINITY">
@@ -103,6 +105,13 @@ in
                 <expression id="forgejo-rock-node" attribute="#uname" operation="eq" value="rock3b"/>
               </rule>
             </rsc_location>
+            ${lib.optionalString (member.witness == null) ''
+              <rsc_location id="forgejo-no-ryzen-primary" rsc="forgejo-replicas">
+                <rule id="forgejo-no-ryzen-primary-rule" role="Promoted" score="-INFINITY">
+                  <expression id="forgejo-ryzen-node" attribute="#uname" operation="eq" value="ryzen"/>
+                </rule>
+              </rsc_location>
+            ''}
             <rsc_colocation id="forgejo-app-on-primary" rsc="forgejo-app" with-rsc="forgejo-replicas" with-rsc-role="Promoted" score="INFINITY"/>
             <rsc_order id="forgejo-promote-before-app" first="forgejo-replicas" first-action="promote" then="forgejo-app" then-action="start" kind="Mandatory" symmetrical="true"/>
           </constraints>
@@ -133,7 +142,7 @@ in
       users.groups.${user}.gid = 780;
 
       networking.firewall.extraInputRules = ''
-        iifname "${member.interface}" ip saddr { ${rockAddress}, ${member.witness} } ip daddr ${vip} tcp dport 3000 accept
+        iifname "${member.interface}" ip saddr { ${lib.concatStringsSep ", " tunnelSources} } ip daddr ${vip} tcp dport 3000 accept
         iifname "${member.interface}" ip saddr 192.168.11.0/24 ip daddr ${vip} tcp dport 2222 accept
       '';
 

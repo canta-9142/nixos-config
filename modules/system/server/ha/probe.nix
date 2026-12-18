@@ -10,6 +10,9 @@ let
   ipv4Octet = "(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])";
   ipv4 = lib.types.strMatching "${ipv4Octet}[.]${ipv4Octet}[.]${ipv4Octet}[.]${ipv4Octet}";
   subnet = address: lib.take 3 (lib.splitString "." address);
+  clusterAddresses =
+    map (node: node.address) member.nodes ++ lib.optional (member.witness != null) member.witness;
+  probeSources = if member.witness != null then [ member.witness ] else clusterAddresses;
   port = "18080";
   escape = lib.strings.escapeXML;
   interfaces = lib.concatMapStringsSep "\n" (node: ''
@@ -48,13 +51,12 @@ in
           builtins.attrNames probe.interfaces
           == lib.sort builtins.lessThan (map (node: node.name) member.nodes)
           && probe.interfaces.${config.networking.hostName} == member.interface;
-        message = "The HA probe requires the LAN interface names for both members.";
+        message = "The HA probe requires the LAN interface names for all members.";
       }
       {
         assertion =
-          subnet probe.address == subnet member.witness
-          && lib.all (node: subnet probe.address == subnet node.address) member.nodes
-          && !(lib.elem probe.address ([ member.witness ] ++ map (node: node.address) member.nodes))
+          lib.all (address: subnet probe.address == subnet address) clusterAddresses
+          && !(lib.elem probe.address clusterAddresses)
           && !(lib.elem (lib.last (lib.splitString "." probe.address)) [
             "0"
             "255"
@@ -64,7 +66,7 @@ in
     ];
 
     networking.firewall.extraInputRules = ''
-      iifname "${member.interface}" ip saddr ${member.witness} ip daddr ${probe.address} tcp dport ${port} accept
+      iifname "${member.interface}" ip saddr { ${lib.concatStringsSep ", " probeSources} } ip daddr ${probe.address} tcp dport ${port} accept
     '';
 
     systemd.services.ha-probe = {
