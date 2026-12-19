@@ -43,6 +43,7 @@
     zathura
     vlc
     nautilus
+    luciole
     chromium
     firefox
     google-chrome
