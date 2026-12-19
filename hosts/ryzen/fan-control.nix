@@ -1,8 +1,8 @@
 {
   boot.kernelModules = [ "nct6775" ];
 
-  systemd.services.ryzen-fan3-curve = {
-    description = "Set low-temperature fan curve for the SBC cooling fan";
+  systemd.services.ryzen-fan3-fixed = {
+    description = "Set fixed PWM output for the SBC cooling fan";
     wantedBy = [ "multi-user.target" ];
     after = [ "systemd-modules-load.service" ];
     serviceConfig.Type = "oneshot";
@@ -11,15 +11,13 @@
       for hwmon in /sys/class/hwmon/hwmon*; do
         [[ -r "$hwmon/name" && "$(< "$hwmon/name")" == nct6797 ]] || continue
 
-        if [[ "$(< "$hwmon/pwm3_enable")" != 5 ||
-              "$(< "$hwmon/pwm3_auto_point1_temp")" != 25000 ||
-              "$(< "$hwmon/pwm3_auto_point2_temp")" != 35000 ]]; then
-          echo "Unexpected fan3 mode or temperature points" >&2
+        previous_mode=$(cat "$hwmon/pwm3_enable")
+        printf '1\n' > "$hwmon/pwm3_enable"
+        if ! printf '80\n' > "$hwmon/pwm3"; then
+          printf '%s\n' "$previous_mode" > "$hwmon/pwm3_enable"
+          echo "Failed to set fan3 PWM output" >&2
           exit 1
         fi
-
-        printf '80\n' > "$hwmon/pwm3_auto_point1_pwm"
-        printf '80\n' > "$hwmon/pwm3_auto_point2_pwm"
         exit 0
       done
 
