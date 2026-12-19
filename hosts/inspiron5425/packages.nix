@@ -42,7 +42,6 @@
     wineWow64Packages.wayland
     zathura
     vlc
-    nautilus
     luciole
     chromium
     firefox
