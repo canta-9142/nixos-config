@@ -261,6 +261,10 @@ pure_black_dark = true
 source = "wallpaper"
 wallpaper_scheme = "m3-rainbow"
 
+[theme.templates]
+enable_builtin_templates = true
+builtin_ids = ["luciole"]
+
 [wallpaper]
 directory = "/home/jinji/nixos-config/assets/wallpapers"
 transition_duration = 2000
