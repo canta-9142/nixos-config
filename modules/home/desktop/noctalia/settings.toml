@@ -15,9 +15,6 @@ order = [ "sidebar", "default" ]
         "temp",
         "network_rx",
         "network_tx",
-        "bar_3",
-        "bar_2",
-        "nix-monitor",
         "widget_2",
         "widget",
         "network",
@@ -32,7 +29,7 @@ order = [ "sidebar", "default" ]
     radius_bottom_left = 10
     radius_bottom_right = 15
     radius_top_right = 20
-    start = [ "media" ]
+    start = [ "media", "nix_monitor_2", "bar_4", "bar_5" ]
     thickness = 27
 
     [bar.sidebar]
@@ -189,7 +186,7 @@ update_command = "nh os switch --update"
 
 [plugin_settings."salemsayed/codexbar-meter"]
 codexbarPath = "codexbar-codex"
-refreshIntervalSec = 300
+refreshIntervalSec = 30
 
 [plugin_settings."thepunkoff/pomodoro"]
 auto-start-breaks = true
@@ -304,6 +301,13 @@ type = "tordex/stdout:bar"
 [widget.bar_3]
 type = "salemsayed/codexbar-meter:bar"
 
+[widget.bar_4]
+cmd = "forgejo-ci-status"
+type = "tordex/stdout:bar"
+
+[widget.bar_5]
+type = "salemsayed/codexbar-meter:bar"
+
 [widget.battery]
 show_label = false
 
@@ -312,9 +316,6 @@ show_label = false
 
 [widget.codex-usage]
 type = "salemsayed/codexbar-meter:bar"
-
-[widget.cpu]
-show_label = false
 
 [widget.lid-guard]
 type = "8bury/lid-guard:lid-guard"
@@ -333,24 +334,19 @@ show_label = false
 
 [widget.network_rx]
 network_speed_unit = "mb"
-show_label = false
 
 [widget.network_tx]
 network_speed_unit = "mb"
-show_label = false
 
 [widget.nix-monitor]
 type = "avivbintangaringga/nix-monitor:nix-monitor"
 
-[widget.ram]
-show_label = false
+[widget.nix_monitor_2]
+type = "avivbintangaringga/nix-monitor:nix-monitor"
 
 [widget.spacer_2]
 length = 10
 type = "spacer"
-
-[widget.temp]
-show_label = false
 
 [widget.volume]
 show_label = false
