@@ -1,19 +1,22 @@
 { pkgs, ... }:
 {
   imports = [
-    ../../users/jinji/server.nix
     ./hardware-configuration.nix
     ./kernel.nix
     ./initrd-debug.nix
     ./initrd-nvme.nix
-    ./monitoring.nix
+
     ../../modules/system/server
+    ../../modules/system/cloudflare-warp.nix
+
+    ./monitoring.nix
     ../../modules/system/server/floating-gate-web.nix
     ../../modules/system/server/floating-gate-replication.nix
     ../../modules/system/server/nix-cache-replication.nix
     ../../modules/system/server/forgejo.nix
     ../../modules/system/server/ha/site.nix
-    ../../modules/system/cloudflare-warp.nix
+
+    ../../users/jinji/server.nix
   ];
 
   services = {

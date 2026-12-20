@@ -10,10 +10,13 @@ let
 in
 {
   imports = [
-    ../../users/jinji/server.nix
     ./hardware-configuration.nix
     ./fan-control.nix
     ./storage.nix
+
+    ../../modules/system/server
+    ../../modules/system/cloudflare-warp.nix
+
     ./storage-health
     ./forgejo.nix
     ./immich.nix
@@ -23,11 +26,11 @@ in
     ../../modules/system/server/nix-cache-replication.nix
     ./nix-ci.nix
     ./monitoring.nix
-    ../../modules/system/server
     ../../modules/system/server/ha/site.nix
-    ../../modules/system/cloudflare-warp.nix
     ../../modules/system/server/maintenance.nix
     ./nix-builder.nix
+
+    ../../users/jinji/server.nix
   ];
 
   homelab.ha = {

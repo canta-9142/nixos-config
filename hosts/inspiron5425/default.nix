@@ -10,19 +10,12 @@ in
     ./kernel.nix
     ./luks.nix
     ./networking.nix
-    ./nix.nix
-    ./locale.nix
-    ./services.nix
-    ./packages.nix
-    ./wayrdp.nix
 
     ../../modules/system/nix
     ../../modules/system/cli.nix
     ../../modules/system/fastfetch.nix
     ../../modules/system/fish.nix
-    ./remote-rebuild
     ../../modules/system/ssh.nix
-
     ../../modules/system/audio.nix
     ../../modules/system/desktop
     ../../modules/system/distrobox.nix
@@ -30,6 +23,13 @@ in
     ../../modules/system/security/apparmor.nix
     ../../modules/system/security/sudo.nix
     ../../modules/system/printing.nix
+
+    ./nix.nix
+    ./locale.nix
+    ./services.nix
+    ./packages.nix
+    ./wayrdp.nix
+    ./remote-rebuild
 
     ../../users/jinji/desktop.nix
   ];
