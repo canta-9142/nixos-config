@@ -109,6 +109,6 @@ in
       gsw = "git switch -c";
     };
 
-    shellAliases.sl = "nix shell nixpkgs#sl -c command sl -acdGl";
+    shellAliases.sl = "nix shell nixpkgs#sl -c sl -acdGl";
   };
 }
