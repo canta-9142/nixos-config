@@ -1,4 +1,4 @@
-{ config, pkgs, ... }:
+{ config, lib, pkgs, ... }:
 
 {
   programs = {
@@ -22,9 +22,7 @@
         '';
       };
 
-      interactiveShellInit = ''
-        set fish_greeting ""
-
+      interactiveShellInit = lib.mkAfter ''
         fastfetch;
       '';
 
