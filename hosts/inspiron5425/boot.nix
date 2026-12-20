@@ -7,7 +7,8 @@
 }:
 
 let
-  chaseTheme = inputs.nix-packages.packages.${pkgs.stdenv.hostPlatform.system}.plymouth-nixos-chase;
+  chaseTheme =
+    inputs.nix-packages.packages.${pkgs.stdenv.hostPlatform.system}.plymouth-nixos-chase-glitch;
 
   plymouthWithConsoleOverlay =
     (pkgs.plymouth.override {
@@ -32,7 +33,7 @@ let
         chmod u+w "$themeDir/background.png"
         oxipng --opt max --strip safe "$themeDir/background.png"
 
-        for frame in ${chaseTheme}/share/plymouth/themes/nixos-chase/frame-*.png; do
+        for frame in ${chaseTheme}/share/plymouth/themes/nixos-chase-glitch/frame-*.png; do
           frameName="''${frame##*/frame-}"
           cp "$frame" "$themeDir/throbber-$frameName"
         done
