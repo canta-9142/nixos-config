@@ -101,5 +101,7 @@ in
       gstd = "git stash drop";
       gsw = "git switch -c";
     };
+
+    shellAliases.sl = "nix shell nixpkgs#sl -c command sl -acdGl";
   };
 }
