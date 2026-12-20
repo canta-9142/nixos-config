@@ -62,6 +62,10 @@ in
       '';
     };
 
+    interactiveShellInit = ''
+      set -g fish_greeting ""
+    '';
+
     shellAbbrs = {
       nb = "nh os boot";
       nt = "nh os test";
