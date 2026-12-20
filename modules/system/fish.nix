@@ -1,4 +1,4 @@
-{ config, lib, ... }:
+{ config, lib, pkgs, ... }:
 
 let
   promptHosts = {
@@ -18,6 +18,8 @@ let
   promptHost = promptHosts.${config.networking.hostName} or null;
 in
 {
+  environment.systemPackages = [ pkgs.pay-respects ];
+
   programs.fish = {
     enable = true;
 
@@ -64,6 +66,7 @@ in
 
     interactiveShellInit = ''
       set -g fish_greeting ""
+      ${lib.getExe pkgs.pay-respects} fish --alias fuck | source
     '';
 
     shellAbbrs = {
