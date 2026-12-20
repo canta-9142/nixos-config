@@ -19,7 +19,7 @@
         ...
       }:
       {
-        imports = [ ./home.nix ];
+        imports = [ ./desktop-home.nix ];
 
         # Keep the preferences file writable by Processing.
         home.activation.processingFileChooser = lib.hm.dag.entryAfter [ "writeBoundary" ] ''

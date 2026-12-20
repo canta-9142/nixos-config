@@ -72,7 +72,7 @@ nixos-rebuild switch --flake ~/nixos-config#ryzen \
 | --- | --- |
 | Ryzenの専用ユーザー・ビルド設定 | `hosts/ryzen/nix-builder.nix` |
 | ビルド用SSH公開鍵 | `hosts/ryzen/nix-builder.pub` |
-| ノートPCの委譲先・SSH設定 | `hosts/inspiron5425/nix.nix` |
+| ノートPCの委譲先・SSH設定 | `hosts/inspiron5425/nix-client.nix` |
 | 暗号化したSSH秘密鍵 | `~/nixos-config/secrets/nix-builder.yaml` |
 
 秘密鍵はsops-nixで`/run/secrets/nix_builder_private_key`へ配備する（root所有、0400）。

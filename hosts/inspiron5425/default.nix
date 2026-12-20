@@ -24,7 +24,7 @@ in
     ../../modules/system/security/sudo.nix
     ../../modules/system/printing.nix
 
-    ./nix.nix
+    ./nix-client.nix
     ./locale.nix
     ./services.nix
     ./packages.nix
