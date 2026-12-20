@@ -20,7 +20,7 @@ in
     ./storage-health
     ./forgejo.nix
     ./immich.nix
-    ./runner.nix
+    ./web-runner.nix
     ./web.nix
     ./nix-cache.nix
     ../../modules/system/server/nix-cache-replication.nix
@@ -50,6 +50,7 @@ in
       enableReload = false;
       globalConfig = "admin off";
     };
+    # Both the Nix CI runner and the web build runner use this Forgejo endpoint.
     forgejo-runner.instances = {
       nix.settings.server.connections.default.url = runnerUrl;
       web.settings.server.connections.default.url = runnerUrl;
