@@ -38,6 +38,10 @@ is generated at `~/.local/share/wayrdp/tls.crt` when `wayrdp` starts.
 
 ## Layout
 
+Start at `flake.nix`, then open `hosts/<host>/default.nix` and follow its
+`imports` to the host's local settings, shared modules in `modules/`, and user
+configuration in `users/`.
+
 ```plain
 hosts/
   inspiron5425/           # laptop: boot, kernel, hardware, remote rebuild
@@ -59,8 +63,8 @@ modules/
 users/jinji/
   nixos.nix               # shared account
   desktop.nix             # desktop groups, secrets and Home Manager wiring
-  server.nix              # additional server login key
-  home.nix                # Home Manager entry point
+  server.nix              # server login keys and Home Manager wiring
+  desktop-home.nix        # desktop Home Manager entry point
 lib/
   make-extlinux-image.nix
 scripts/                  # CI, cache operation and manual runtime probes
