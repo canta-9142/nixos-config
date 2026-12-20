@@ -162,18 +162,8 @@
 
           inspiron5425 = inputs.nixpkgs.lib.nixosSystem {
             system = "x86_64-linux";
-
             specialArgs = { inherit inputs; };
-
-            modules = [
-              ./hosts/inspiron5425
-              { nixpkgs.overlays = import ./overlays/desktop.nix { inherit inputs; }; }
-
-              inputs.nix-flatpak.nixosModules.nix-flatpak
-              inputs.sops-nix.nixosModules.sops
-              inputs.lanzaboote.nixosModules.lanzaboote
-              inputs.mikuboot.nixosModules.default
-            ];
+            modules = [ ./hosts/inspiron5425 ];
           };
         };
       };

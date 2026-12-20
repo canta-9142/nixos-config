@@ -1,4 +1,9 @@
-{ config, lib, ... }:
+{
+  config,
+  inputs,
+  lib,
+  ...
+}:
 
 let
   loginAuth = config.security.pam.services.login.rules.auth;
@@ -23,6 +28,7 @@ in
     ../../modules/system/security/apparmor.nix
     ../../modules/system/security/sudo.nix
     ../../modules/system/printing.nix
+    inputs.sops-nix.nixosModules.sops
 
     ./nix-client.nix
     ./locale.nix
@@ -33,6 +39,8 @@ in
 
     ../../users/jinji/desktop.nix
   ];
+
+  nixpkgs.overlays = import ../../overlays/desktop.nix { inherit inputs; };
 
   programs.fish.shellAbbrs = {
     nbl = "nh os boot --builders '' --max-jobs 10";

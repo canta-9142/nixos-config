@@ -1,6 +1,7 @@
 { inputs, pkgs, ... }:
 
 {
+  imports = [ inputs.nix-flatpak.nixosModules.nix-flatpak ];
 
   nixpkgs.config.allowUnfree = true;
   programs.nix-ld.enable = true;

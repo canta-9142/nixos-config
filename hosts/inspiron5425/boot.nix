@@ -49,6 +49,11 @@ let
       '';
 in
 {
+  imports = [
+    inputs.lanzaboote.nixosModules.lanzaboote
+    inputs.mikuboot.nixosModules.default
+  ];
+
   # Plymouth needs the native AMD KMS driver while it is still running in the
   # initrd.  Loading it later leaves Plymouth on simpledrm until SDDM starts.
   boot = {
