@@ -1,4 +1,9 @@
-{ lib, pkgs, ... }:
+{
+  inputs,
+  lib,
+  pkgs,
+  ...
+}:
 let
   mdadmLog = pkgs.writeShellScript "mdadm-log-event" ''
     echo "mdadm: $*" >&2
@@ -16,7 +21,8 @@ let
 in
 {
   boot = {
-    kernelPackages = pkgs.linuxPackages_latest;
+    kernelPackages =
+      inputs.nixpkgs-master.legacyPackages.${pkgs.stdenv.hostPlatform.system}.linuxPackages_latest;
 
     swraid = {
       enable = true;

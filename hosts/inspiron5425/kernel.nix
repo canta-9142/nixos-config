@@ -1,7 +1,8 @@
-{ pkgs, ... }:
+{ inputs, pkgs, ... }:
 {
   boot = {
-    kernelPackages = pkgs.linuxPackages_latest;
+    kernelPackages =
+      inputs.nixpkgs-master.legacyPackages.${pkgs.stdenv.hostPlatform.system}.linuxPackages_latest;
 
     kernelPatches = [
       {

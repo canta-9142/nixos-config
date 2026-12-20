@@ -470,6 +470,22 @@
         "type": "github"
       }
     },
+    "nixpkgs-master": {
+      "locked": {
+        "lastModified": 1797740798,
+        "narHash": "sha256-2OE3NHG5NyYOced0JHk65BnpzvoBGnGuy+wLzlcB0JQ=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "4140950e34153d0a7935f392273fb1a88f9e8ece",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "master",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
     "nixpkgs-lib": {
       "locked": {
         "lastModified": 1795928076,
@@ -696,6 +712,7 @@
         "nix-meltype": "nix-meltype",
         "nix-packages": "nix-packages",
         "nixpkgs": "nixpkgs_5",
+        "nixpkgs-master": "nixpkgs-master",
         "nixpkgs-stable": "nixpkgs-stable",
         "noctalia": "noctalia",
         "qshare": "qshare",
