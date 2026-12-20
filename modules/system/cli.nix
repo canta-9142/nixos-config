@@ -9,5 +9,6 @@
     btop
     tree
     nvme-cli
+    fastfetch
   ];
 }
