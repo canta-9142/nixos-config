@@ -2,3 +2,6 @@
 .#nixosConfigurations.ryzen.config.system.build.toplevel
 .#nixosConfigurations.rock3b.config.system.build.toplevel
 .#nixosConfigurations.cubiea5e.config.system.build.toplevel
+.#deploy.nodes.ryzen-stage.profiles.stage.path
+.#deploy.nodes.rock3b-stage.profiles.stage.path
+.#deploy.nodes.cubiea5e-stage.profiles.stage.path

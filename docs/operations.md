@@ -47,7 +47,7 @@ sudo rm -rf -- /srv/kernel/ccache
 ## CI とキャッシュ
 
 `.forgejo/workflows/nix-cache.yml` の一つのワークフローで全ホストを扱う。
-ビルド対象の正本は `scripts/nix-cache-targets`（4台の system closure）。
+ビルド対象の正本は `scripts/nix-cache-targets`。4台の system closure と、Ryzen・ROCK 3B・Cubie A5E の deploy-rs ステージングプロファイルを署名して公開する。
 rock3b と cubiea5e のディスクイメージは、初回セットアップや復旧時にこのページのビルドコマンドで生成する。
 公開鍵は `modules/system/nix/cache.pub`。既存の laptop・server の鍵が同じことを確認して統合した。
 
