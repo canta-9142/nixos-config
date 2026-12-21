@@ -518,7 +518,9 @@ def main():
     actions = parser.add_subparsers(dest="action", required=True)
     stage_options = actions.add_parser("stage")
     stage_options.add_argument("node", choices=NODES)
-    stage_options.add_argument("--rev", required=True)
+    stage_options.add_argument(
+        "--rev", default="HEAD", help="Git commit or ref to stage (default: HEAD)"
+    )
     actions.add_parser("plan").add_argument("node", choices=NODES)
     for action in ("status", "apply", "resume", "recover"):
         options = actions.add_parser(action)
