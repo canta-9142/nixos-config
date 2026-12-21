@@ -53,6 +53,8 @@ in
     enablePam = false;
   };
 
+  home-manager.users.jinji.programs.hyprlock.settings.auth.fingerprint.enabled = true;
+
   # Keep login's account and session rules. In SDDM's auth stack, try the
   # password first so a correct password never waits for the fingerprint scan.
   security.pam.services.sddm.rules.auth = lib.mkForce (
