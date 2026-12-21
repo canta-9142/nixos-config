@@ -49,8 +49,8 @@ def ssh(node, *args, interactive=False, mesh=False):
         "-o",
         "ServerAliveCountMax=2",
     ]
-    if node == "ryzen":
-        command += ["-o", "HostKeyAlias=ryzen.home.arpa"]
+    if node in HOST_KEY_ALIASES:
+        command += ["-o", f"HostKeyAlias={HOST_KEY_ALIASES[node]}"]
     if interactive:
         command.append("-tt")
     else:
@@ -70,7 +70,19 @@ def ssh(node, *args, interactive=False, mesh=False):
 
 
 def observe(node, action="inspect", **kwargs):
-    return json.loads(ssh(node, "sudo", "-n", AGENT, action, **kwargs))
+    # sudoers authorizes the installed store path with each read-only action.
+    return json.loads(
+        ssh(
+            node,
+            "sh",
+            "-c",
+            'agent=$(readlink -e -- "$1") || exit; exec sudo -n "$agent" "$2"',
+            "ha-deploy",
+            AGENT,
+            action,
+            **kwargs,
+        )
+    )
 
 
 def mutate(node, *args):
@@ -173,29 +185,31 @@ def active(resource):
     return resource.get("active") == "true" and resource.get("role") != "Stopped"
 
 
-def http(url):
+def http(node, url):
     return (
-        subprocess.run(
-            [
-                "curl",
-                "--silent",
-                "--fail",
-                "--output",
-                "/dev/null",
-                "--noproxy",
-                "*",
-                "--max-time",
-                str(HTTP_TIMEOUT),
-                url,
-            ],
-            stdout=subprocess.DEVNULL,
-            check=False,
-        ).returncode
-        == 0
+        ssh(
+            node,
+            "sh",
+            "-c",
+            'command -v curl >/dev/null || exit 127; if curl "$@"; then printf "ok\\n"; fi',
+            "ha-deploy",
+            "--silent",
+            "--fail",
+            "--output",
+            "/dev/null",
+            "--noproxy",
+            "*",
+            "--max-time",
+            str(HTTP_TIMEOUT),
+            "--",
+            url,
+        ).strip()
+        == "ok"
     )
 
 
 def resources_healthy(plan, cluster, both_replicas=False):
+    peers = [node for node in NODES if node != plan["node"]]
     by_id = {}
     for resource in cluster["resources"]:
         if active(resource):
@@ -213,9 +227,11 @@ def resources_healthy(plan, cluster, both_replicas=False):
         other = "cubiea5e" if owner == "rock3b" else "rock3b"
         if (both_replicas or other != plan["node"]) and not drbd(other, "Secondary"):
             return False
-        if not http(plan["health"]["forgejo-app"]):
+        if not any(http(peer, plan["health"]["forgejo-app"]) for peer in peers):
             return False
-    return not by_id.get("blog-vip") or http(plan["health"]["blog-origin"])
+    return not by_id.get("blog-vip") or any(
+        http(peer, plan["health"]["blog-origin"]) for peer in peers
+    )
 
 
 def drain_confirmed(plan):
@@ -493,8 +509,9 @@ def finish_boot(plan):
 
 
 def main():
-    global NODES
+    global NODES, HOST_KEY_ALIASES
     NODES = json.loads(os.environ["HA_DEPLOY_NODES"])
+    HOST_KEY_ALIASES = json.loads(os.environ["HA_DEPLOY_HOST_KEY_ALIASES"])
     parser = argparse.ArgumentParser(
         prog="ha-deploy", description="Stage and apply one NixOS HA node at a time"
     )

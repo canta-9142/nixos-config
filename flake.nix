@@ -84,6 +84,10 @@
     inputs@{ self, flake-parts, ... }:
     let
       deployNodes = import ./lib/ha-deploy-nodes.nix;
+      deployHostKeyAliases = {
+        cubiea5e = "cubiea5e.home.arpa";
+        ryzen = "ryzen.home.arpa";
+      };
     in
     flake-parts.lib.mkFlake { inherit inputs; } {
       systems = [
@@ -123,7 +127,6 @@
               (pkgs.writeShellApplication {
                 name = "ha-deploy";
                 runtimeInputs = [
-                  pkgs.curl
                   pkgs.git
                   pkgs.openssh
                   pkgs.python3
@@ -131,6 +134,7 @@
                 ];
                 text = ''
                   export HA_DEPLOY_NODES=${lib.escapeShellArg (builtins.toJSON deployNodes)}
+                  export HA_DEPLOY_HOST_KEY_ALIASES=${lib.escapeShellArg (builtins.toJSON deployHostKeyAliases)}
                   exec python3 ${./scripts/ha-deploy.py} "$@"
                 '';
               })
@@ -187,10 +191,10 @@
                   "StrictHostKeyChecking=yes"
                 ]
                 ++ (
-                  if node == "ryzen" then
+                  if deployHostKeyAliases ? ${node} then
                     [
                       "-o"
-                      "HostKeyAlias=ryzen.home.arpa"
+                      "HostKeyAlias=${deployHostKeyAliases.${node}}"
                     ]
                   else
                     [ ]
