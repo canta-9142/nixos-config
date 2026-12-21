@@ -275,7 +275,7 @@ def preflight(plan):
         raise Halt("Cluster resources or Forgejo DRBD are unhealthy")
 
 
-def stage(node, revision):
+def revision_source(revision):
     repo = Path(
         execute(["git", "rev-parse", "--show-toplevel"], stdout=subprocess.PIPE).strip()
     )
@@ -283,26 +283,35 @@ def stage(node, revision):
         ["git", "rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}"],
         stdout=subprocess.PIPE,
     ).strip()
-    target = f"git+file://{quote(str(repo))}?rev={rev}#{node}-stage"
-    execute(["deploy", target])
-    staged = observe(node)["stage"]
-    if not staged or staged["revision"] != rev:
-        raise Halt("Staged revision differs from the requested revision")
-    print(staged["system"])
+    return rev, f"git+file://{quote(str(repo))}?rev={rev}"
 
 
-def make_plan(node):
+def stage_candidate(node, revision, source):
+    execute(["deploy", f"{source}#{node}-stage"])
     info = observe(node)
+    staged = info["stage"]
+    if not staged or staged["revision"] != revision:
+        raise Halt("Staged revision differs from the requested revision")
+    return info
+
+
+def stage(node, revision):
+    rev, source = revision_source(revision)
+    print(stage_candidate(node, rev, source)["stage"]["system"])
+
+
+def build_plan(node, info, snapshot=None):
     stage_info = info["stage"]
     if not stage_info:
         raise Halt("Stage a candidate system first")
     if stage_info["system"] == info["current"] and not stage_info["reboot_reasons"]:
         raise Halt("The staged system is already running")
-    snapshot = observe(observer(node), "cluster")
-    require_cluster(snapshot)
+    if snapshot is None:
+        snapshot = observe(observer(node), "cluster")
+        require_cluster(snapshot)
     review = stage_info["review_reasons"]
     reboot = stage_info["reboot_reasons"]
-    plan = {
+    return {
         "id": uuid.uuid4().hex,
         "node": node,
         "stage": stage_info,
@@ -321,6 +330,10 @@ def make_plan(node):
             }
         ),
     }
+
+
+def make_plan(node):
+    plan = build_plan(node, observe(node))
     save(plan)
     print(json.dumps(plan, indent=2))
 
@@ -508,12 +521,145 @@ def finish_boot(plan):
     expect_phase(plan, "committed", 15)
 
 
+def rollout_order(nodes, snapshot):
+    primaries = {
+        node
+        for resource in snapshot["resources"]
+        if resource["id"] == "forgejo-drbd"
+        and active(resource)
+        and resource["role"] == "Promoted"
+        for node in resource["nodes"]
+    }
+    if len(primaries) > 1 or primaries - set(NODES):
+        raise Halt("Forgejo DRBD primary placement is ambiguous")
+    return sorted(nodes, key=lambda node: (node in primaries, node == "ryzen", node))
+
+
+def candidate_systems(source):
+    names = " ".join(json.dumps(node) for node in NODES)
+    return json.loads(
+        execute(
+            [
+                "nix",
+                "eval",
+                "--json",
+                f"{source}#nixosConfigurations",
+                "--apply",
+                (
+                    "hosts: builtins.listToAttrs (map (name: { inherit name; "
+                    "value = hosts.${name}.config.system.build.toplevel.outPath; }) "
+                    f"[ {names} ])"
+                ),
+            ],
+            stdout=subprocess.PIPE,
+        )
+    )
+
+
+def rollout_status(info, candidate, revision):
+    staged = info["stage"]
+    if info["current"] == candidate and info["booted"] == candidate:
+        return "current"
+    if not staged or staged["system"] != candidate or staged["revision"] != revision:
+        return "needs-stage"
+    if staged["review_reasons"]:
+        return "review"
+    if staged["reboot_reasons"]:
+        return "reboot"
+    return "current" if info["current"] == candidate else "live"
+
+
+def auto(revision, preview, allow_reboot):
+    rev, source = revision_source(revision)
+    candidates = candidate_systems(source)
+    snapshot = observe(next(iter(NODES)), "cluster")
+    require_cluster(snapshot, healthy_peers=True)
+    order = rollout_order(NODES, snapshot)
+    plans = {}
+    statuses = {}
+    print(f"Rollout revision: {rev}", flush=True)
+    for node in order:
+        info = observe(node)
+        update = info["update"]
+        if update and update["phase"] not in ("committed", "rolled-back"):
+            raise Halt(f"{node}: resolve outstanding update {update['id']}")
+        state = rollout_status(info, candidates[node], rev)
+        if state == "needs-stage" and not preview:
+            try:
+                info = stage_candidate(node, rev, source)
+            except (Halt, OSError, subprocess.SubprocessError) as error:
+                raise Halt(f"{node}: staging failed: {error}") from error
+            state = rollout_status(info, candidates[node], rev)
+            if state == "needs-stage":
+                raise Halt(f"{node}: staged system differs from the pinned candidate")
+        statuses[node] = state
+        if state in ("live", "reboot", "review"):
+            plans[node] = build_plan(node, info, snapshot)
+        detail = {
+            "current": "already current",
+            "needs-stage": "stage required to determine activation mode",
+        }.get(state, state)
+        if state in ("reboot", "review"):
+            detail += (
+                " ("
+                + ", ".join(
+                    info["stage"]["review_reasons"] + info["stage"]["reboot_reasons"]
+                )
+                + ")"
+            )
+        print(f"{node}: {detail}", flush=True)
+    if all(state == "current" for state in statuses.values()):
+        print("All nodes are already current.")
+    if preview:
+        return
+
+    blocked = [
+        node
+        for node, plan in plans.items()
+        if plan["mode"] == "review" or (plan["mode"] == "reboot" and not allow_reboot)
+    ]
+    if blocked:
+        raise Halt(f"Rollout approval required before standby: {', '.join(blocked)}")
+    # Check every plan before the first standby; apply rechecks each target.
+    for plan in plans.values():
+        preflight(plan)
+        save(plan)
+    while plans:
+        snapshot = observe(next(iter(NODES)), "cluster")
+        require_cluster(snapshot, healthy_peers=True)
+        node = rollout_order(plans, snapshot)[0]
+        plan = plans.pop(node)
+        update_id = plan["id"]
+        print(f"{node}: applying {update_id} ({plan['mode']})", flush=True)
+        try:
+            apply(plan, allow_reboot, None)
+        except (
+            Halt,
+            OSError,
+            ValueError,
+            KeyError,
+            subprocess.SubprocessError,
+            KeyboardInterrupt,
+        ) as error:
+            if plan["phase"] == "planned":
+                retry = f"ha-deploy auto --rev {rev}"
+                if allow_reboot:
+                    retry += " --allow-reboot"
+            else:
+                retry = f"ha-deploy resume {update_id}"
+            detail = str(error) or "interrupted"
+            raise Halt(
+                f"{node}: rollout stopped at {update_id}: {detail}. "
+                f"Check ha-deploy status {update_id}. Continue with {retry}"
+            ) from error
+
+
 def main():
     global NODES, HOST_KEY_ALIASES
     NODES = json.loads(os.environ["HA_DEPLOY_NODES"])
     HOST_KEY_ALIASES = json.loads(os.environ["HA_DEPLOY_HOST_KEY_ALIASES"])
     parser = argparse.ArgumentParser(
-        prog="ha-deploy", description="Stage and apply one NixOS HA node at a time"
+        prog="ha-deploy", description="Deploy NixOS HA nodes"
     )
     actions = parser.add_subparsers(dest="action", required=True)
     stage_options = actions.add_parser("stage")
@@ -521,6 +667,16 @@ def main():
     stage_options.add_argument(
         "--rev", default="HEAD", help="Git commit or ref to stage (default: HEAD)"
     )
+    auto_options = actions.add_parser("auto", help="Update all HA nodes one at a time")
+    auto_options.add_argument(
+        "--rev", default="HEAD", help="Git commit or ref (default: HEAD)"
+    )
+    auto_options.add_argument(
+        "--plan",
+        action="store_true",
+        help="Compare candidates without staging or applying",
+    )
+    auto_options.add_argument("--allow-reboot", action="store_true")
     actions.add_parser("plan").add_argument("node", choices=NODES)
     for action in ("status", "apply", "resume", "recover"):
         options = actions.add_parser(action)
@@ -538,6 +694,8 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if args.action == "stage":
             stage(args.node, args.rev)
+        elif args.action == "auto":
+            auto(args.rev, args.plan, args.allow_reboot)
         elif args.action == "plan":
             make_plan(args.node)
         else:

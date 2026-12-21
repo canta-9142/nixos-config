@@ -148,6 +148,10 @@
               sbc-ha-sbd = pkgs.testers.runNixOSTest (import ./tests/ha.nix { disklessSbd = true; });
               sbc-ha-drbd = pkgs.testers.runNixOSTest (import ./tests/ha-drbd.nix);
               ha-deploy = pkgs.testers.runNixOSTest (import ./tests/ha-deploy.nix);
+              ha-deploy-auto = pkgs.runCommand "ha-deploy-auto-tests" { } ''
+                HA_DEPLOY_TEST_SCRIPT=${./scripts/ha-deploy.py} ${pkgs.python3}/bin/python3 ${./tests/ha-deploy-auto.py}
+                touch "$out"
+              '';
             };
 
           formatter = pkgs.nixfmt-tree;
