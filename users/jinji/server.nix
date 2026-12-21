@@ -14,6 +14,18 @@
     };
   };
 
+  security.sudo.extraRules = [
+    {
+      users = [ "jinji" ];
+      commands = [
+        {
+          command = "ALL";
+          options = [ "NOPASSWD" ];
+        }
+      ];
+    }
+  ];
+
   users.users.jinji.openssh.authorizedKeys.keys = [
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILEPtrVcxLNcVNkdjM80No+IjJ9Viijp8O13mopAwaEX jinji@inspiron-5425"
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIbTXYrsNABWfGo6T73c3Y9s/4DA5vzlNTZz8Wi2wlNd i1roche@yuri"
