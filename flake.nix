@@ -190,6 +190,7 @@
                 hostname = deployNodes.${node};
                 sshUser = "jinji";
                 interactiveSudo = true;
+                remoteBuild = true;
                 sshOpts = [
                   "-o"
                   "StrictHostKeyChecking=yes"
