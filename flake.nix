@@ -82,6 +82,9 @@
 
   outputs =
     inputs@{ self, flake-parts, ... }:
+    let
+      deployNodes = import ./lib/ha-deploy-nodes.nix;
+    in
     flake-parts.lib.mkFlake { inherit inputs; } {
       systems = [
         "x86_64-linux"
@@ -117,29 +120,91 @@
               sops
               age
               inputs.deploy-rs.packages.${system}.default
+              (pkgs.writeShellApplication {
+                name = "ha-deploy";
+                runtimeInputs = [
+                  pkgs.curl
+                  pkgs.git
+                  pkgs.openssh
+                  pkgs.python3
+                  inputs.deploy-rs.packages.${system}.default
+                ];
+                text = ''
+                  export HA_DEPLOY_NODES=${lib.escapeShellArg (builtins.toJSON deployNodes)}
+                  exec python3 ${./scripts/ha-deploy.py} "$@"
+                '';
+              })
             ];
           };
 
-          checks = lib.optionalAttrs (system == "x86_64-linux") {
-            sbc-ha = pkgs.testers.runNixOSTest (import ./tests/ha.nix { });
-            sbc-ha-sbd = pkgs.testers.runNixOSTest (import ./tests/ha.nix { disklessSbd = true; });
-            sbc-ha-drbd = pkgs.testers.runNixOSTest (import ./tests/ha-drbd.nix);
-          };
+          checks =
+            inputs.deploy-rs.lib.${system}.deployChecks self.deploy
+            // lib.optionalAttrs (system == "x86_64-linux") {
+              sbc-ha = pkgs.testers.runNixOSTest (import ./tests/ha.nix { });
+              sbc-ha-sbd = pkgs.testers.runNixOSTest (import ./tests/ha.nix { disklessSbd = true; });
+              sbc-ha-drbd = pkgs.testers.runNixOSTest (import ./tests/ha-drbd.nix);
+              ha-deploy = pkgs.testers.runNixOSTest (import ./tests/ha-deploy.nix);
+            };
 
           formatter = pkgs.nixfmt-tree;
         };
 
       flake = {
-        deploy.nodes.ryzen = {
-          hostname = "ryzen.home.arpa";
-          sshUser = "jinji";
-          interactiveSudo = true;
-          remoteBuild = true;
-          profiles.system = {
-            user = "root";
-            path = inputs.deploy-rs.lib.x86_64-linux.activate.nixos self.nixosConfigurations.ryzen;
+        deploy.nodes = {
+          ryzen = {
+            hostname = "ryzen.home.arpa";
+            sshUser = "jinji";
+            interactiveSudo = true;
+            remoteBuild = true;
+            profiles.system = {
+              user = "root";
+              path = inputs.deploy-rs.lib.x86_64-linux.activate.nixos self.nixosConfigurations.ryzen;
+            };
           };
-        };
+        }
+        // builtins.listToAttrs (
+          map (
+            node:
+            let
+              host = self.nixosConfigurations.${node};
+              system = host.pkgs.stdenv.hostPlatform.system;
+              manifest = host.pkgs.writeTextDir "manifest.json" (
+                builtins.toJSON {
+                  inherit node;
+                  revision = self.rev or null;
+                  system = toString host.config.system.build.toplevel;
+                }
+              );
+            in
+            {
+              name = "${node}-stage";
+              value = {
+                hostname = deployNodes.${node};
+                sshUser = "jinji";
+                interactiveSudo = true;
+                sshOpts = [
+                  "-o"
+                  "StrictHostKeyChecking=yes"
+                ]
+                ++ (
+                  if node == "ryzen" then
+                    [
+                      "-o"
+                      "HostKeyAlias=ryzen.home.arpa"
+                    ]
+                  else
+                    [ ]
+                );
+                profiles.stage = {
+                  user = "root";
+                  profilePath = "/nix/var/nix/profiles/ha-stage";
+                  magicRollback = false;
+                  path = inputs.deploy-rs.lib.${system}.activate.noop manifest;
+                };
+              };
+            }
+          ) (builtins.attrNames deployNodes)
+        );
 
         nixosConfigurations = {
           ryzen = inputs.nixpkgs.lib.nixosSystem {

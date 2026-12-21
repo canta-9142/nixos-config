@@ -8,17 +8,18 @@
 let
   inherit (config.homelab.ha) threeVotingMembers;
   inherit (config.networking) hostName;
+  addresses = import ../../../../lib/ha-deploy-nodes.nix;
   nodeNetwork = {
     rock3b = {
-      address = "192.168.11.101";
+      address = addresses.rock3b;
       interface = "end0";
     };
     cubiea5e = {
-      address = "192.168.11.103";
+      address = addresses.cubiea5e;
       interface = "end1";
     };
     ryzen = {
-      address = "192.168.11.201";
+      address = addresses.ryzen;
       interface = "enp39s0";
     };
   };
@@ -40,6 +41,7 @@ in
 {
   imports = [
     ./blog.nix
+    ./deploy.nix
     ./forgejo.nix
     ./grafana.nix
     ./member.nix

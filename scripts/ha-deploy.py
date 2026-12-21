@@ -1,0 +1,538 @@
+import argparse
+import fcntl
+import json
+import os
+import shlex
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+from urllib.parse import quote
+
+
+class Halt(Exception):
+    pass
+
+
+class Unreachable(Halt):
+    pass
+
+
+HOME = (
+    Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "ha-deploy"
+)
+AGENT = "/run/current-system/sw/bin/ha-deploy-agent"
+HTTP_TIMEOUT = 4
+
+
+def execute(args, **kwargs):
+    result = subprocess.run(args, text=True, check=False, **kwargs)
+    if result.returncode:
+        raise Halt(f"{args[0]} exited with status {result.returncode}")
+    return result.stdout
+
+
+def ssh(node, *args, interactive=False, mesh=False):
+    command = [
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=5",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        "ControlPath=none",
+        "-o",
+        "ServerAliveInterval=5",
+        "-o",
+        "ServerAliveCountMax=2",
+    ]
+    if node == "ryzen":
+        command += ["-o", "HostKeyAlias=ryzen.home.arpa"]
+    if interactive:
+        command.append("-tt")
+    else:
+        command.append("-n")
+    host = "ryzen.home.arpa" if mesh else NODES[node]
+    result = subprocess.run(
+        command + [f"jinji@{host}", shlex.join(args)],
+        text=True,
+        check=False,
+        stdout=None if interactive else subprocess.PIPE,
+    )
+    if result.returncode == 255:
+        raise Unreachable(f"{node}: SSH connection unavailable")
+    if result.returncode:
+        raise Halt(f"{node}: remote command exited with status {result.returncode}")
+    return result.stdout
+
+
+def observe(node, action="inspect", **kwargs):
+    return json.loads(ssh(node, "sudo", "-n", AGENT, action, **kwargs))
+
+
+def mutate(node, *args):
+    ssh(node, "sudo", AGENT, *args, interactive=True)
+
+
+def save(plan):
+    dst = HOME / f"{plan['id']}.json"
+    tmp = dst.with_suffix(".tmp")
+    tmp.write_text(json.dumps(plan, indent=2) + "\n")
+    tmp.replace(dst)
+
+
+def wait_for(description, check, timeout, interval=4):
+    deadline = time.monotonic() + timeout
+    detail = "condition not met"
+    while True:
+        try:
+            result = check()
+            if result:
+                return result
+        except Unreachable as error:
+            detail = str(error)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise Halt(f"{description}: {detail}")
+        time.sleep(min(remaining, interval))
+
+
+def status_of(info, plan):
+    state = info["update"]
+    return state if state and state["id"] == plan["id"] else None
+
+
+def expect_phase(plan, phase, timeout):
+    def check():
+        info = observe(plan["node"])
+        state = status_of(info, plan)
+        if state and state["phase"] in ("rolled-back", "failed"):
+            raise Halt(f"Update ended in {state['phase']}: {state.get('error', '')}")
+        return info if state and state["phase"] == phase else None
+
+    return wait_for(f"Waiting for {phase}", check, timeout)
+
+
+def observer(node):
+    return next(peer for peer in NODES if peer != node)
+
+
+def require_cluster(cluster, healthy_peers=False, target=None):
+    nodes = {node["name"]: node for node in cluster["nodes"]}
+    if (
+        not cluster["quorum"]
+        or cluster["failures"]
+        or cluster["maintenance"]
+        or set(nodes) != set(NODES)
+    ):
+        raise Halt("Cluster membership, quorum, or resource health failed")
+    for name, state in nodes.items():
+        if healthy_peers and name == target:
+            continue
+        if (
+            state.get("online") != "true"
+            or state.get("standby") != "false"
+            or state.get("unclean") != "false"
+            or state.get("maintenance") == "true"
+            or state.get("pending") == "true"
+            or state.get("shutdown") == "true"
+        ):
+            raise Halt(f"{name} is not available for cluster service")
+
+
+def drbd(node, role=None, synchronized=False):
+    resources = observe(node, "drbd")
+    if len(resources) != 1 or resources[0]["name"] != "forgejo":
+        return False
+    resource = resources[0]
+    if role and resource["role"] != role:
+        return False
+    healthy = len(resource["devices"]) == 1 and all(
+        device["disk-state"] == "UpToDate" and device["quorum"]
+        for device in resource["devices"]
+    )
+    if not healthy or not synchronized:
+        return healthy
+    connections = resource["connections"]
+    return (
+        len(connections) == 2
+        and all(peer["connection-state"] == "Connected" for peer in connections)
+        and any(
+            disk["peer-disk-state"] == "UpToDate"
+            and disk["replication-state"] == "Established"
+            for peer in connections
+            for disk in peer["peer_devices"]
+        )
+    )
+
+
+def active(resource):
+    return resource.get("active") == "true" and resource.get("role") != "Stopped"
+
+
+def http(url):
+    return (
+        subprocess.run(
+            [
+                "curl",
+                "--silent",
+                "--fail",
+                "--output",
+                "/dev/null",
+                "--noproxy",
+                "*",
+                "--max-time",
+                str(HTTP_TIMEOUT),
+                url,
+            ],
+            stdout=subprocess.DEVNULL,
+            check=False,
+        ).returncode
+        == 0
+    )
+
+
+def resources_healthy(plan, cluster, both_replicas=False):
+    by_id = {}
+    for resource in cluster["resources"]:
+        if active(resource):
+            by_id.setdefault(resource["id"], set()).update(resource["nodes"])
+    for resource_id in plan["resources"]:
+        if not by_id.get(resource_id):
+            return False
+    vip = by_id.get("forgejo-vip")
+    if vip:
+        if len(vip) != 1 or vip != by_id.get("forgejo-web"):
+            return False
+        owner = next(iter(vip))
+        if owner not in ("rock3b", "cubiea5e") or not drbd(owner, "Primary"):
+            return False
+        other = "cubiea5e" if owner == "rock3b" else "rock3b"
+        if (both_replicas or other != plan["node"]) and not drbd(other, "Secondary"):
+            return False
+        if not http(plan["health"]["forgejo-app"]):
+            return False
+    return not by_id.get("blog-vip") or http(plan["health"]["blog-origin"])
+
+
+def drain_confirmed(plan):
+    snapshot = observe(observer(plan["node"]), "cluster")
+    if snapshot["cib"] != plan["cib"]:
+        raise Halt("CIB configuration changed during evacuation")
+    require_cluster(snapshot, healthy_peers=True, target=plan["node"])
+    target = next(node for node in snapshot["nodes"] if node["name"] == plan["node"])
+    return (
+        target.get("standby") == "true"
+        and target.get("online") == "true"
+        and target.get("unclean") == "false"
+        and not any(
+            plan["node"] in item["nodes"] and active(item)
+            for item in snapshot["resources"]
+        )
+        and resources_healthy(plan, snapshot)
+    )
+
+
+def preflight(plan):
+    node = plan["node"]
+    info = observe(node)
+    if (
+        info["current"] != plan["current"]
+        or info["boot_id"] != plan["boot_id"]
+        or info["profile"] != plan["profile"]
+        or info["stage"] != plan["stage"]
+    ):
+        raise Halt("Running or staged system changed since planning")
+    for peer in NODES:
+        state = (info if peer == node else observe(peer))["update"]
+        if state and state["phase"] not in ("committed", "rolled-back"):
+            raise Halt(f"{peer}: resolve outstanding update {state['id']}")
+    snapshot = observe(observer(node), "cluster")
+    if snapshot["cib"] != plan["cib"]:
+        raise Halt("CIB configuration changed since planning")
+    require_cluster(snapshot, healthy_peers=True)
+    disks = [drbd(disk, synchronized=True) for disk in ("rock3b", "cubiea5e")]
+    if not all(disks) or not resources_healthy(plan, snapshot):
+        raise Halt("Cluster resources or Forgejo DRBD are unhealthy")
+
+
+def stage(node, revision):
+    repo = Path(
+        execute(["git", "rev-parse", "--show-toplevel"], stdout=subprocess.PIPE).strip()
+    )
+    rev = execute(
+        ["git", "rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}"],
+        stdout=subprocess.PIPE,
+    ).strip()
+    target = f"git+file://{quote(str(repo))}?rev={rev}#{node}-stage"
+    execute(["deploy", target])
+    staged = observe(node)["stage"]
+    if not staged or staged["revision"] != rev:
+        raise Halt("Staged revision differs from the requested revision")
+    print(staged["system"])
+
+
+def make_plan(node):
+    info = observe(node)
+    stage_info = info["stage"]
+    if not stage_info:
+        raise Halt("Stage a candidate system first")
+    if stage_info["system"] == info["current"] and not stage_info["reboot_reasons"]:
+        raise Halt("The staged system is already running")
+    snapshot = observe(observer(node), "cluster")
+    require_cluster(snapshot)
+    review = stage_info["review_reasons"]
+    reboot = stage_info["reboot_reasons"]
+    plan = {
+        "id": uuid.uuid4().hex,
+        "node": node,
+        "stage": stage_info,
+        "phase": "planned",
+        "mode": "review" if review else ("reboot" if reboot else "live"),
+        "current": info["current"],
+        "boot_id": info["boot_id"],
+        "profile": info["profile"],
+        "cib": snapshot["cib"],
+        "health": info["inventory"]["health"],
+        "resources": sorted(
+            {
+                resource["id"]
+                for resource in snapshot["resources"]
+                if active(resource) and not resource["id"].startswith("forgejo-drbd")
+            }
+        ),
+    }
+    save(plan)
+    print(json.dumps(plan, indent=2))
+
+
+def apply(plan, allow_reboot, review_reason):
+    if plan["mode"] == "review":
+        if not review_reason:
+            raise Halt(
+                "Review required. Check rolling compatibility or use separate maintenance"
+            )
+        plan["review_reason"] = review_reason
+        plan["mode"] = "reboot" if plan["stage"]["reboot_reasons"] else "live"
+    elif review_reason:
+        raise Halt("Rolling review approval is only accepted for a review plan")
+    if plan["mode"] == "reboot" and not allow_reboot:
+        raise Halt("This plan requires explicit --allow-reboot")
+    if plan["phase"] != "planned":
+        raise Halt("This plan has already started. Use resume")
+    preflight(plan)
+    # Persist intent before the SSH request so a lost acknowledgement can be reconciled.
+    plan.update(phase="draining", allow_reboot=allow_reboot)
+    save(plan)
+    resume(plan)
+
+
+def resume(plan):
+    node = plan["node"]
+    update_id = plan["id"]
+    if plan["phase"] == "done":
+        return
+    if plan["phase"] == "draining":
+        cluster_state = observe(observer(node), "cluster")
+        require_cluster(cluster_state, healthy_peers=True, target=node)
+        if cluster_state["cib"] != plan["cib"]:
+            raise Halt("CIB configuration changed before evacuation")
+        target = next(item for item in cluster_state["nodes"] if item["name"] == node)
+        if target["standby"] != "true":
+            mutate(observer(node), "standby", node, "on")
+        wait_for(
+            "Waiting for Pacemaker to evacuate the node",
+            lambda: drain_confirmed(plan),
+            300,
+        )
+        plan["phase"] = "starting"
+        save(plan)
+    if plan["phase"] == "starting":
+        info = observe(node)
+        if not status_of(info, plan):
+            if not drain_confirmed(plan):
+                raise Halt("Node evacuation is no longer complete")
+            if info["profile"] != plan["profile"] or info["boot_id"] != plan["boot_id"]:
+                raise Halt("System profile or boot ID changed after evacuation")
+            mode = plan["mode"] + ("-reviewed" if plan.get("review_reason") else "")
+            mutate(
+                node, "start", update_id, mode, plan["stage"]["system"], plan["current"]
+            )
+        plan["phase"] = "updating"
+        save(plan)
+    if plan["phase"] == "updating":
+        if plan["mode"] == "live":
+            finish_live(plan)
+        else:
+            finish_boot(plan)
+        plan["phase"] = "rejoining"
+        save(plan)
+    if plan["phase"] != "rejoining":
+        raise Halt("Apply the plan before trying to resume it")
+    info = observe(node)
+    if not status_of(info, plan) or info["update"]["phase"] != "committed":
+        raise Halt("Expected a committed system before releasing standby")
+    peer = observer(node)
+    snapshot = observe(peer, "cluster")
+    require_cluster(snapshot, healthy_peers=True, target=node)
+    if snapshot["cib"] != plan["cib"] or not resources_healthy(plan, snapshot):
+        raise Halt("Cluster state changed before releasing standby")
+    target = next(item for item in snapshot["nodes"] if item["name"] == node)
+    if target.get("online") != "true":
+        raise Halt("Updated node has not rejoined Corosync")
+    if target["standby"] == "true":
+        mutate(peer, "standby", node, "off")
+
+    def rejoined():
+        summary = observe(peer, "cluster")
+        if summary["cib"] != plan["cib"]:
+            raise Halt("CIB configuration changed while rejoining")
+        if any(
+            item.get("standby") == "true" or item.get("online") != "true"
+            for item in summary["nodes"]
+        ):
+            return False
+        require_cluster(summary, healthy_peers=True)
+        return all(
+            drbd(disk, synchronized=True) for disk in ("rock3b", "cubiea5e")
+        ) and (resources_healthy(plan, summary, both_replicas=True))
+
+    wait_for("Waiting for cluster and DRBD recovery", rejoined, 600)
+    plan["phase"] = "done"
+    save(plan)
+    print(f"{node}: {update_id} committed and rejoined")
+
+
+def finish_live(plan):
+    node = plan["node"]
+
+    def ready():
+        info = observe(node)
+        state = status_of(info, plan)
+        if state and state["phase"] in ("rolled-back", "failed"):
+            raise Halt(
+                f"Live update ended in {state['phase']}: {state.get('error', '')}"
+            )
+        return (
+            info
+            if state
+            and state["phase"] in ("awaiting-confirmation", "committing", "committed")
+            else None
+        )
+
+    info = wait_for("Waiting for the trial and SSH reconnect", ready, 220)
+    if info["update"]["phase"] == "awaiting-confirmation":
+        if node == "ryzen":
+
+            def mesh_ready():
+                candidate = observe(node, mesh=True)
+                return candidate["current"] == plan["stage"]["system"] and status_of(
+                    candidate, plan
+                )
+
+            wait_for("Waiting for a new Ryzen Mesh SSH connection", mesh_ready, 120)
+        wait_for(
+            "Checking cluster health before confirmation",
+            lambda: drain_confirmed(plan),
+            40,
+        )
+        mutate(node, "confirm", plan["id"])
+    expect_phase(plan, "committed", 190)
+
+
+def finish_boot(plan):
+    node = plan["node"]
+
+    def registered():
+        info = observe(node)
+        state = status_of(info, plan)
+        if state and state["phase"] in ("rolled-back", "failed"):
+            raise Halt(
+                f"Boot update ended in {state['phase']}: {state.get('error', '')}"
+            )
+        return (
+            info
+            if state and state["phase"] in ("awaiting-reboot", "committed")
+            else None
+        )
+
+    info = wait_for("Waiting for boot registration", registered, 200)
+    if info["update"]["phase"] == "committed":
+        return
+    if info["boot_id"] == plan["boot_id"]:
+        if not plan["allow_reboot"] or not drain_confirmed(plan):
+            raise Halt("Reboot is not permitted in the current cluster state")
+        try:
+            mutate(node, "reboot", plan["id"])
+        except Unreachable:
+            pass
+
+    def booted():
+        info = observe(node)
+        if info["boot_id"] == plan["boot_id"]:
+            return False
+        if (
+            info["booted"] != plan["stage"]["system"]
+            or info["current"] != plan["stage"]["system"]
+        ):
+            raise Halt(
+                "Node rebooted into a different system. Keep it in standby for recovery"
+            )
+        return True
+
+    wait_for("Waiting for the expected generation to boot", booted, 300)
+    if node == "ryzen":
+        wait_for(
+            "Waiting for Ryzen Mesh after reboot", lambda: observe(node, mesh=True), 120
+        )
+    mutate(node, "finish-reboot", plan["id"])
+    expect_phase(plan, "committed", 15)
+
+
+def main():
+    global NODES
+    NODES = json.loads(os.environ["HA_DEPLOY_NODES"])
+    parser = argparse.ArgumentParser(
+        prog="ha-deploy", description="Stage and apply one NixOS HA node at a time"
+    )
+    actions = parser.add_subparsers(dest="action", required=True)
+    stage_options = actions.add_parser("stage")
+    stage_options.add_argument("node", choices=NODES)
+    stage_options.add_argument("--rev", required=True)
+    actions.add_parser("plan").add_argument("node", choices=NODES)
+    for action in ("status", "apply", "resume", "recover"):
+        options = actions.add_parser(action)
+        options.add_argument("id", type=uuid.UUID)
+        if action == "apply":
+            options.add_argument("--allow-reboot", action="store_true")
+            options.add_argument("--approve-rolling-review", metavar="REASON")
+    args = parser.parse_args()
+    HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if args.action == "status":
+        plan = json.loads((HOME / f"{args.id.hex}.json").read_text())
+        print(json.dumps({"plan": plan, "remote": observe(plan["node"])}, indent=2))
+        return
+    with (HOME / "lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if args.action == "stage":
+            stage(args.node, args.rev)
+        elif args.action == "plan":
+            make_plan(args.node)
+        else:
+            plan = json.loads((HOME / f"{args.id.hex}.json").read_text())
+            if args.action == "apply":
+                apply(plan, args.allow_reboot, args.approve_rolling_review)
+            elif args.action == "recover":
+                mutate(plan["node"], "recover", plan["id"])
+            else:
+                resume(plan)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (Halt, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        sys.exit(f"ha-deploy: {error}")
