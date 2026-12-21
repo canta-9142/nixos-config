@@ -17,6 +17,12 @@ nix shell --inputs-from . nixpkgs#jq -c jq -er \
   > "$RUNNER_TEMP/cache-paths"
 
 test -s "$RUNNER_TEMP/cache-paths"
+devshell_dir=$(mktemp -d "$RUNNER_TEMP/laptop-devshell.XXXXXX")
+trap 'find "$devshell_dir" -maxdepth 1 -type l -delete; rmdir -- "$devshell_dir"' EXIT
+ci_trace nix 'nix print-dev-env' nix print-dev-env --accept-flake-config --no-update-lock-file \
+  --max-jobs 1 --cores 15 --profile "$devshell_dir/profile" \
+  .#devShells.x86_64-linux.default >/dev/null
+readlink -e -- "$devshell_dir/profile" >> "$RUNNER_TEMP/cache-paths"
 mapfile -t paths < "$RUNNER_TEMP/cache-paths"
 ci_trace step 'Publish signed closures' /run/wrappers/bin/sudo -n /run/current-system/sw/bin/nix-cache-publish \
   --group nixos-config "${paths[@]}"

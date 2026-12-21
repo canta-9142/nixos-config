@@ -37,6 +37,8 @@ fi
 # Only discard changes produced by this job, never pre-existing tracked changes.
 git diff --quiet
 git diff --cached --quiet
+devshell_dir=$(mktemp -d)
+trap 'find "$devshell_dir" -maxdepth 1 -type l -delete; rmdir -- "$devshell_dir"' EXIT
 
 for attempt in 1 2 3; do
   echo "Preparing lock update (attempt $attempt/3)"
@@ -64,6 +66,10 @@ for attempt in 1 2 3; do
   ci_trace nix 'nix build' nix build --accept-flake-config --no-update-lock-file \
     --max-jobs "$max_jobs" --cores "$cores" --json --out-link result "$@" > build-results.json
   jq -er '[.[].outputs[]] | unique | .[]' build-results.json > build-paths.txt
+  ci_trace nix 'nix print-dev-env' nix print-dev-env --accept-flake-config --no-update-lock-file \
+    --max-jobs "$max_jobs" --cores "$cores" --profile "$devshell_dir/profile" \
+    .#devShells.x86_64-linux.default >/dev/null
+  readlink -e -- "$devshell_dir/profile" >> build-paths.txt
   mapfile -t store_paths < build-paths.txt
   ci_trace step 'Publish signed closures' sudo -n /run/current-system/sw/bin/nix-cache-publish --group "$group" "${store_paths[@]}"
   verify_nix_cache "$public_key_file" "${store_paths[@]}"
