@@ -72,15 +72,17 @@ in
       };
       driver =
         cfg:
-        if cfg.networking.hostName == "ryzen" then
-          cfg.boot.kernelPackages.drbd.overrideAttrs (old: {
-            patches = (old.patches or [ ]) ++ lib.optional (old.version == "9.3.4") ./drbd-linux-7.4.patch;
-          })
-        else
-          # The pinned unstable Coccinelle build fails in OCaml 4.14.5's manpages.
-          cfg.boot.kernelPackages.drbd.override {
-            coccinelle = inputs.nixpkgs-stable.legacyPackages.x86_64-linux.coccinelle;
-          };
+        let
+          drbd = cfg.boot.kernelPackages.drbd.override (
+            lib.optionalAttrs (cfg.networking.hostName != "ryzen") {
+              # The pinned unstable Coccinelle build fails in OCaml 4.14.5's manpages.
+              coccinelle = inputs.nixpkgs-stable.legacyPackages.x86_64-linux.coccinelle;
+            }
+          );
+        in
+        drbd.overrideAttrs (old: {
+          patches = (old.patches or [ ]) ++ lib.optional (old.version == "9.3.4") ./drbd-linux-7.4.patch;
+        });
     })
   ];
 
