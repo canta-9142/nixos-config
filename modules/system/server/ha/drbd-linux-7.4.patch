@@ -1,0 +1,14 @@
+Linux 7.4 no longer includes linux/umh.h through linux/kmod.h.
+Backport of https://github.com/LINBIT/drbd/pull/163 for DRBD 9.3.4.
+
+diff --git a/drbd/drbd_nl.c b/drbd/drbd_nl.c
+--- a/drbd/drbd_nl.c
++++ b/drbd/drbd_nl.c
+@@ -16,6 +16,7 @@
+ #include <linux/slab.h>
+ #include <linux/cpumask.h>
+ #include <linux/random.h>
++#include <linux/umh.h>
+ #include "drbd_int.h"
+ #include "drbd_protocol.h"
+ #include "drbd_state_change.h"
