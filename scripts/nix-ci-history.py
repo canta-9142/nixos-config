@@ -25,11 +25,19 @@ JOB_TOTAL = "Job 全体"
 DERIVATION_PHASES = {
     "all": JOB_TOTAL,
     "update": "nix flake update",
+    "kernels": "Build kernels",
     "check": "nix flake check",
     "build": "nix build",
     "verify": "nix store verify",
 }
-PHASES = ("nix flake update", "nix flake check", "nix build", "Publish signed closures", "nix store verify")
+PHASES = (
+    "nix flake update",
+    "Build kernels",
+    "nix flake check",
+    "nix build",
+    "Publish signed closures",
+    "nix store verify",
+)
 DERIVATION_PHASE_IDS = {name: key for key, name in DERIVATION_PHASES.items()}
 TRACE_ID = re.compile(r"[0-9a-f]{1,32}")
 STORE_PATH = re.compile(r"/nix/store/[0-9abcdfghijklmnpqrsvwxyz]{32}-([a-zA-Z0-9+._?=-]+)")

@@ -4,14 +4,16 @@ set -euo pipefail
 # shellcheck source=/dev/null
 source "${CACHE_UPDATE_TRACE_HELPER:-$(dirname "${BASH_SOURCE[0]}")/ci-trace.sh}"
 # shellcheck source=/dev/null
+source "${CACHE_UPDATE_KERNEL_HELPER:-$(dirname "${BASH_SOURCE[0]}")/build-cache-kernels.sh}"
+# shellcheck source=/dev/null
 source "${CACHE_UPDATE_VERIFY_HELPER:-$(dirname "${BASH_SOURCE[0]}")/verify-nix-cache.sh}"
 
 : "${CACHE_UPDATE_TOKEN:?Run from the scheduled Actions job}"
 : "${CACHE_UPDATE_RUN_URL:?Missing workflow run URL}"
 repository=${CACHE_UPDATE_REPOSITORY:-jinji/nixos-config}
 public_key_file=${CACHE_UPDATE_PUBLIC_KEY_FILE:-modules/system/nix/cache.pub}
-max_jobs=${CACHE_UPDATE_MAX_JOBS:-2}
-cores=${CACHE_UPDATE_CORES:-7}
+max_jobs=${CACHE_UPDATE_MAX_JOBS:-4}
+cores=${CACHE_UPDATE_CORES:-4}
 if [[ ! $max_jobs =~ ^[1-9][0-9]*$ ]]; then
   echo "Invalid CACHE_UPDATE_MAX_JOBS; expected a positive integer." >&2
   exit 1
@@ -37,8 +39,8 @@ fi
 # Only discard changes produced by this job, never pre-existing tracked changes.
 git diff --quiet
 git diff --cached --quiet
-devshell_dir=$(mktemp -d)
-trap 'find "$devshell_dir" -maxdepth 1 -type l -delete; rmdir -- "$devshell_dir"' EXIT
+build_roots_dir=$(mktemp -d)
+trap 'find "$build_roots_dir" -maxdepth 1 -type l -delete; rmdir -- "$build_roots_dir"' EXIT
 
 for attempt in 1 2 3; do
   echo "Preparing lock update (attempt $attempt/3)"
@@ -61,15 +63,16 @@ for attempt in 1 2 3; do
   fi
   candidate=$(git rev-parse HEAD)
 
+  build_cache_kernels "$build_roots_dir/kernel" "$@"
   ci_trace nix 'nix flake check' nix flake check --accept-flake-config --no-update-lock-file \
     --max-jobs "$max_jobs" --cores "$cores"
   ci_trace nix 'nix build' nix build --accept-flake-config --no-update-lock-file \
     --max-jobs "$max_jobs" --cores "$cores" --json --out-link result "$@" > build-results.json
   jq -er '[.[].outputs[]] | unique | .[]' build-results.json > build-paths.txt
   ci_trace nix 'nix print-dev-env' nix print-dev-env --accept-flake-config --no-update-lock-file \
-    --max-jobs "$max_jobs" --cores "$cores" --profile "$devshell_dir/profile" \
+    --max-jobs "$max_jobs" --cores "$cores" --profile "$build_roots_dir/profile" \
     .#devShells.x86_64-linux.default >/dev/null
-  readlink -e -- "$devshell_dir/profile" >> build-paths.txt
+  readlink -e -- "$build_roots_dir/profile" >> build-paths.txt
   mapfile -t store_paths < build-paths.txt
   ci_trace step 'Publish signed closures' sudo -n /run/current-system/sw/bin/nix-cache-publish --group "$group" "${store_paths[@]}"
   verify_nix_cache "$public_key_file" "${store_paths[@]}"
