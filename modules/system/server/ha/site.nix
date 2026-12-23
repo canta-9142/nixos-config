@@ -81,7 +81,11 @@ in
           );
         in
         drbd.overrideAttrs (old: {
-          patches = (old.patches or [ ]) ++ lib.optional (old.version == "9.3.4") ./drbd-linux-7.4.patch;
+          patches =
+            (old.patches or [ ])
+            ++ lib.optional (
+              old.version == "9.3.4" && lib.versionAtLeast cfg.boot.kernelPackages.kernel.version "7.4"
+            ) ./drbd-linux-7.4.patch;
         });
     })
   ];

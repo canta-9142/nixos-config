@@ -4,6 +4,8 @@ let
     localSystem = "x86_64-linux";
     crossSystem = "aarch64-linux";
   };
+  kernelPackages = kernelPkgs.linuxPackages_7_3;
+  kernelVersion = kernelPackages.kernel.version;
 in
 {
   imports = [
@@ -13,15 +15,12 @@ in
           packages:
           map (
             package:
-            if
-              (package.pname or "") == "aic8800-sdio"
-              && lib.versionAtLeast kernelPkgs.linuxPackages_latest.kernel.version "7.3"
-            then
+            if (package.pname or "") == "aic8800-sdio" && lib.versionAtLeast kernelVersion "7.3" then
               package.overrideAttrs (old: {
                 patches =
                   old.patches
                   ++ [ ./patches/aic8800-kernel-7.3.patch ]
-                  ++ lib.optional (lib.versionAtLeast kernelPkgs.linuxPackages_latest.kernel.version "7.4") ./patches/aic8800-kernel-7.4.patch;
+                  ++ lib.optional (lib.versionAtLeast kernelVersion "7.4") ./patches/aic8800-kernel-7.4.patch;
                 # The upstream install phase copies the .ko files directly.
                 # Generate the certificates Nixpkgs expects after fixup strips them.
                 postFixup = (old.postFixup or "") + ''
@@ -40,10 +39,7 @@ in
           patches:
           map (
             patch:
-            if
-              (patch.name or "") == "a523-cpu-ccu-driver"
-              && lib.versionAtLeast kernelPkgs.linuxPackages_latest.kernel.version "7.3"
-            then
+            if (patch.name or "") == "a523-cpu-ccu-driver" && lib.versionAtLeast kernelVersion "7.3" then
               patch
               // {
                 # Linux 7.3 uses bit 12 for IOSC calibration. Rebase the CPU
@@ -71,7 +67,7 @@ in
   ];
   boot = {
     # Compile the patched ARM kernel on Ryzen without QEMU.
-    kernelPackages = kernelPkgs.linuxPackages_latest;
+    inherit kernelPackages;
     kernelPatches = lib.mkAfter [
       {
         name = "sunxi-pcie-link-training";
