@@ -21,20 +21,27 @@ let
 in
 {
   config = lib.mkIf config.homelab.ha.member.enable {
+    security.pam.sshAgentAuth = {
+      enable = true;
+      authorizedKeysFiles = [ "/etc/sudo-authorized-keys/%u" ];
+    };
     environment.systemPackages = [ agent ];
-    environment.etc."ha-deploy.json".text = builtins.toJSON {
-      inherit (config.homelab.ha.member) nodes;
-      forgejoVip = config.homelab.ha.forgejo.vip;
-      health = {
-        "forgejo-app" = "http://${config.homelab.ha.forgejo.vip}:3000/api/healthz";
-        "blog-origin" = "http://${config.homelab.ha.blog.vip}:8082/";
+    environment.etc = {
+      "sudo-authorized-keys/jinji".source = ../../../../users/jinji/ha-sudo.pub;
+      "ha-deploy.json".text = builtins.toJSON {
+        inherit (config.homelab.ha.member) nodes;
+        forgejoVip = config.homelab.ha.forgejo.vip;
+        health = {
+          "forgejo-app" = "http://${config.homelab.ha.forgejo.vip}:3000/api/healthz";
+          "blog-origin" = "http://${config.homelab.ha.blog.vip}:8082/";
+        };
+        sbd = {
+          inherit (config.homelab.ha.sbd) enable;
+          inherit (config.systemd.services.sbd) environment;
+          inherit (config.systemd.services.sbd.serviceConfig) TimeoutStartSec;
+        };
+        forgejoVersion = config.services.forgejo.package.version or null;
       };
-      sbd = {
-        inherit (config.homelab.ha.sbd) enable;
-        inherit (config.systemd.services.sbd) environment;
-        inherit (config.systemd.services.sbd.serviceConfig) TimeoutStartSec;
-      };
-      forgejoVersion = config.services.forgejo.package.version or null;
     };
     security.sudo.extraRules = [
       {
