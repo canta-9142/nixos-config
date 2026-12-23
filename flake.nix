@@ -187,7 +187,7 @@
             {
               name = "${node}-stage";
               value = {
-                hostname = deployNodes.${node};
+                hostname = "${node}.home.arpa";
                 sshUser = "jinji";
                 interactiveSudo = true;
                 remoteBuild = true;

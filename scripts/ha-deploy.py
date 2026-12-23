@@ -24,6 +24,7 @@ HOME = (
 )
 AGENT = "/run/current-system/sw/bin/ha-deploy-agent"
 HTTP_TIMEOUT = 4
+USE_LAN = False
 
 
 def execute(args, **kwargs):
@@ -31,6 +32,10 @@ def execute(args, **kwargs):
     if result.returncode:
         raise Halt(f"{args[0]} exited with status {result.returncode}")
     return result.stdout
+
+
+def ssh_host(node, *, mesh=False):
+    return NODES[node] if USE_LAN and not mesh else f"{node}.home.arpa"
 
 
 def ssh(node, *args, interactive=False, mesh=False):
@@ -49,13 +54,13 @@ def ssh(node, *args, interactive=False, mesh=False):
         "-o",
         "ServerAliveCountMax=2",
     ]
-    if node in HOST_KEY_ALIASES:
+    if USE_LAN and not mesh and node in HOST_KEY_ALIASES:
         command += ["-o", f"HostKeyAlias={HOST_KEY_ALIASES[node]}"]
     if interactive:
         command.append("-tt")
     else:
         command.append("-n")
-    host = "ryzen.home.arpa" if mesh else NODES[node]
+    host = ssh_host(node, mesh=mesh)
     result = subprocess.run(
         command + [f"jinji@{host}", shlex.join(args)],
         text=True,
@@ -287,7 +292,7 @@ def revision_source(revision):
 
 
 def stage_candidate(node, revision, source):
-    execute(["deploy", f"{source}#{node}-stage"])
+    execute(["deploy", "--hostname", ssh_host(node), f"{source}#{node}-stage"])
     info = observe(node)
     staged = info["stage"]
     if not staged or staged["revision"] != revision:
@@ -387,9 +392,22 @@ def resume(plan):
             if info["profile"] != plan["profile"] or info["boot_id"] != plan["boot_id"]:
                 raise Halt("System profile or boot ID changed after evacuation")
             mode = plan["mode"] + ("-reviewed" if plan.get("review_reason") else "")
-            mutate(
-                node, "start", update_id, mode, plan["stage"]["system"], plan["current"]
-            )
+            try:
+                mutate(
+                    node,
+                    "start",
+                    update_id,
+                    mode,
+                    plan["stage"]["system"],
+                    plan["current"],
+                )
+            except Unreachable:
+                # Activation can cut the management link before SSH acknowledges start.
+                wait_for(
+                    "Waiting for the node to acknowledge the update",
+                    lambda: status_of(observe(node), plan),
+                    300,
+                )
         plan["phase"] = "updating"
         save(plan)
     if plan["phase"] == "updating":
@@ -452,9 +470,9 @@ def finish_live(plan):
             else None
         )
 
-    info = wait_for("Waiting for the trial and SSH reconnect", ready, 220)
+    info = wait_for("Waiting for the trial and SSH reconnect", ready, 300)
     if info["update"]["phase"] == "awaiting-confirmation":
-        if node == "ryzen":
+        if USE_LAN and node == "ryzen":
 
             def mesh_ready():
                 candidate = observe(node, mesh=True)
@@ -513,7 +531,7 @@ def finish_boot(plan):
         return True
 
     wait_for("Waiting for the expected generation to boot", booted, 300)
-    if node == "ryzen":
+    if USE_LAN and node == "ryzen":
         wait_for(
             "Waiting for Ryzen Mesh after reboot", lambda: observe(node, mesh=True), 120
         )
@@ -641,25 +659,31 @@ def auto(revision, preview, allow_reboot):
             subprocess.SubprocessError,
             KeyboardInterrupt,
         ) as error:
+            cli = "ha-deploy --lan" if USE_LAN else "ha-deploy"
             if plan["phase"] == "planned":
-                retry = f"ha-deploy auto --rev {rev}"
+                retry = f"{cli} auto --rev {rev}"
                 if allow_reboot:
                     retry += " --allow-reboot"
             else:
-                retry = f"ha-deploy resume {update_id}"
+                retry = f"{cli} resume {update_id}"
             detail = str(error) or "interrupted"
             raise Halt(
                 f"{node}: rollout stopped at {update_id}: {detail}. "
-                f"Check ha-deploy status {update_id}. Continue with {retry}"
+                f"Check {cli} status {update_id}. Continue with {retry}"
             ) from error
 
 
 def main():
-    global NODES, HOST_KEY_ALIASES
+    global NODES, HOST_KEY_ALIASES, USE_LAN
     NODES = json.loads(os.environ["HA_DEPLOY_NODES"])
     HOST_KEY_ALIASES = json.loads(os.environ["HA_DEPLOY_HOST_KEY_ALIASES"])
     parser = argparse.ArgumentParser(
         prog="ha-deploy", description="Deploy NixOS HA nodes"
+    )
+    parser.add_argument(
+        "--lan",
+        action="store_true",
+        help="Use LAN addresses instead of Mesh hostnames",
     )
     actions = parser.add_subparsers(dest="action", required=True)
     stage_options = actions.add_parser("stage")
@@ -685,6 +709,7 @@ def main():
             options.add_argument("--allow-reboot", action="store_true")
             options.add_argument("--approve-rolling-review", metavar="REASON")
     args = parser.parse_args()
+    USE_LAN = args.lan
     HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
     if args.action == "status":
         plan = json.loads((HOME / f"{args.id.hex}.json").read_text())

@@ -15,6 +15,7 @@ class AutoRollout(unittest.TestCase):
         self.cli = runpy.run_path(os.environ.get("HA_DEPLOY_TEST_SCRIPT", SCRIPT))[
             "main"
         ].__globals__
+        self.stage_candidate = self.cli["stage_candidate"]
         self.candidates = {node: f"/candidate/{node}" for node in NODES}
         self.snapshot = {
             "quorum": True,
@@ -127,6 +128,42 @@ class AutoRollout(unittest.TestCase):
         ):
             self.run_auto()
         self.cli["apply"].assert_called_once()
+
+    def test_ssh_and_stage_use_the_selected_transport(self):
+        self.cli["HOST_KEY_ALIASES"] = {"cubiea5e": "cubiea5e.home.arpa"}
+        self.cli["execute"] = Mock()
+        node = "cubiea5e"
+        self.stage(node, REV, SOURCE)
+        for lan, host in ((False, "cubiea5e.home.arpa"), (True, NODES[node])):
+            self.cli["USE_LAN"] = lan
+            self.stage_candidate(node, REV, SOURCE)
+            self.cli["execute"].assert_called_with(
+                ["deploy", "--hostname", host, f"{SOURCE}#{node}-stage"]
+            )
+            self.assertEqual(self.cli["ssh_host"](node), host)
+            self.assertEqual(
+                self.cli["ssh_host"](node, mesh=True), "cubiea5e.home.arpa"
+            )
+
+    def test_start_disconnect_waits_for_the_same_update(self):
+        node = "cubiea5e"
+        info = self.stage(node, REV, SOURCE)
+        plan = self.cli["build_plan"](node, info, self.snapshot)
+        plan["phase"] = "starting"
+
+        def start_then_disconnect(*_):
+            info["update"] = {"id": plan["id"], "phase": "applying"}
+            raise self.cli["Unreachable"]("Mesh dropped during start")
+
+        self.cli.update(
+            drain_confirmed=Mock(return_value=True),
+            mutate=Mock(side_effect=start_then_disconnect),
+            finish_live=Mock(side_effect=self.cli["Halt"]("trial reached")),
+        )
+        with self.assertRaisesRegex(self.cli["Halt"], "trial reached"):
+            self.cli["resume"](plan)
+        self.cli["mutate"].assert_called_once()
+        self.assertEqual(plan["phase"], "updating")
 
 
 if __name__ == "__main__":
