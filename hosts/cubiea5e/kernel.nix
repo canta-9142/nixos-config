@@ -68,11 +68,17 @@ in
   boot = {
     # Compile the patched ARM kernel on Ryzen without QEMU.
     inherit kernelPackages;
-    kernelPatches = lib.mkAfter [
-      {
-        name = "sunxi-pcie-link-training";
-        patch = ./patches/sunxi-pcie-link-training.patch;
+    kernelPatches = lib.mkAfter (
+      [
+        {
+          name = "sunxi-pcie-link-training";
+          patch = ./patches/sunxi-pcie-link-training.patch;
+        }
+      ]
+      ++ lib.optional (kernelVersion == "7.3.11") {
+        name = "a523-restore-pa-gpio-interrupt";
+        patch = ./patches/a523-restore-pa-gpio-interrupt.patch;
       }
-    ];
+    );
   };
 }
