@@ -188,6 +188,31 @@ class AutoRollout(unittest.TestCase):
                     self.assertEqual(env["SSH_AUTH_SOCK"], expected)
                     self.assertEqual(os.environ["SSH_AUTH_SOCK"], login)
 
+    def test_default_key_is_loaded_once_and_kept_separate_from_login(self):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            socket.socket(socket.AF_UNIX) as agent,
+            patch.dict(os.environ, {"SSH_AUTH_SOCK": "/login-agent"}, clear=True),
+        ):
+            home = Path(directory)
+            key = home / ".ssh/id_ed25519_ha_sudo"
+            key.parent.mkdir()
+            key.touch()
+            path = str(home / "sudo-agent")
+            agent.bind(path)
+            resources = Mock()
+            start = Mock(return_value=path)
+            self.cli.update(SUDO_AGENT_RESOURCES=resources, start_sudo_agent=start)
+            with patch.object(Path, "home", return_value=home):
+                for _ in range(2):
+                    env = self.cli["sudo_agent_environment"]()
+                    self.assertEqual(env["HA_SUDO_AGENT_SOCK"], path)
+                    self.assertEqual(env["SSH_AUTH_SOCK"], "/login-agent")
+                self.cli["USE_SUDO_PASSWORD"] = True
+                self.assertIsNone(self.cli["sudo_agent_environment"]())
+            start.assert_called_once_with(resources, key)
+            self.assertNotIn("HA_SUDO_AGENT_SOCK", os.environ)
+
     def test_start_disconnect_waits_for_the_same_update(self):
         node = "cubiea5e"
         info = self.stage(node, REV, SOURCE)

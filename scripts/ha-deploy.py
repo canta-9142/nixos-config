@@ -3,11 +3,14 @@ import fcntl
 import json
 import os
 import shlex
+import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
+from contextlib import ExitStack
 from pathlib import Path
 from urllib.parse import quote
 
@@ -26,6 +29,8 @@ HOME = (
 AGENT = "/run/current-system/sw/bin/ha-deploy-agent"
 HTTP_TIMEOUT = 4
 USE_LAN = False
+USE_SUDO_PASSWORD = False
+SUDO_AGENT_SOCKET = None
 SUDO_AGENT_FORWARDING = ("-o", "ForwardAgent=$HA_SUDO_AGENT_SOCK")
 
 
@@ -40,14 +45,51 @@ def ssh_host(node, *, mesh=False):
     return NODES[node] if USE_LAN and not mesh else f"{node}.home.arpa"
 
 
+def stop_sudo_agent(agent):
+    agent.terminate()
+    try:
+        agent.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        agent.kill()
+        agent.wait()
+
+
+def start_sudo_agent(resources, key):
+    directory = resources.enter_context(tempfile.TemporaryDirectory(prefix="ha-sudo-"))
+    socket = Path(directory) / "agent"
+    agent = subprocess.Popen(
+        ["ssh-agent", "-D", "-a", str(socket)], stdout=subprocess.DEVNULL
+    )
+    resources.callback(stop_sudo_agent, agent)
+    for _ in range(50):
+        if socket.is_socket():
+            execute(
+                ["ssh-add", str(key)], env={**os.environ, "SSH_AUTH_SOCK": str(socket)}
+            )
+            return str(socket)
+        if agent.poll() is not None:
+            break
+        time.sleep(0.1)
+    raise Halt("Could not start the dedicated sudo SSH agent")
+
+
 def sudo_agent_environment():
+    global SUDO_AGENT_SOCKET
+    if USE_SUDO_PASSWORD:
+        return None
     socket = os.environ.get("HA_SUDO_AGENT_SOCK")
     if socket is None:
-        return None
+        if SUDO_AGENT_SOCKET is None:
+            key = Path.home() / ".ssh/id_ed25519_ha_sudo"
+            if not key.is_file():
+                return None
+            SUDO_AGENT_SOCKET = start_sudo_agent(SUDO_AGENT_RESOURCES, key)
+        socket = SUDO_AGENT_SOCKET
     try:
         if socket and stat.S_ISSOCK(Path(socket).stat().st_mode):
             # OpenSSH requires a local agent socket even with ForwardAgent set.
             env = os.environ.copy()
+            env["HA_SUDO_AGENT_SOCK"] = socket
             env["SSH_AUTH_SOCK"] = env.get("SSH_AUTH_SOCK") or socket
             return env
     except OSError:
@@ -691,6 +733,8 @@ def auto(revision, preview, allow_reboot):
             KeyboardInterrupt,
         ) as error:
             cli = "ha-deploy --lan" if USE_LAN else "ha-deploy"
+            if USE_SUDO_PASSWORD:
+                cli += " --sudo-password"
             if plan["phase"] == "planned":
                 retry = f"{cli} auto --rev {rev}"
                 if allow_reboot:
@@ -704,8 +748,9 @@ def auto(revision, preview, allow_reboot):
             ) from error
 
 
-def main():
-    global NODES, HOST_KEY_ALIASES, USE_LAN
+def main(resources):
+    global NODES, HOST_KEY_ALIASES, USE_LAN, USE_SUDO_PASSWORD, SUDO_AGENT_RESOURCES
+    SUDO_AGENT_RESOURCES = resources
     NODES = json.loads(os.environ["HA_DEPLOY_NODES"])
     HOST_KEY_ALIASES = json.loads(os.environ["HA_DEPLOY_HOST_KEY_ALIASES"])
     parser = argparse.ArgumentParser(
@@ -715,6 +760,9 @@ def main():
         "--lan",
         action="store_true",
         help="Use LAN addresses instead of Mesh hostnames",
+    )
+    parser.add_argument(
+        "--sudo-password", action="store_true", help="Use sudo password prompts"
     )
     actions = parser.add_subparsers(dest="action", required=True)
     stage_options = actions.add_parser("stage")
@@ -741,6 +789,7 @@ def main():
             options.add_argument("--approve-rolling-review", metavar="REASON")
     args = parser.parse_args()
     USE_LAN = args.lan
+    USE_SUDO_PASSWORD = args.sudo_password
     HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
     if args.action == "status":
         plan = json.loads((HOME / f"{args.id.hex}.json").read_text())
@@ -764,8 +813,14 @@ def main():
                 resume(plan)
 
 
+def terminate(signum, _frame):
+    raise SystemExit(128 + signum)
+
+
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, terminate)
     try:
-        main()
+        with ExitStack() as resources:
+            main(resources)
     except (Halt, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         sys.exit(f"ha-deploy: {error}")
