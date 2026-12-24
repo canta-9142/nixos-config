@@ -3,6 +3,7 @@ import fcntl
 import json
 import os
 import shlex
+import stat
 import subprocess
 import sys
 import time
@@ -25,6 +26,7 @@ HOME = (
 AGENT = "/run/current-system/sw/bin/ha-deploy-agent"
 HTTP_TIMEOUT = 4
 USE_LAN = False
+SUDO_AGENT_FORWARDING = ("-o", "ForwardAgent=$HA_SUDO_AGENT_SOCK")
 
 
 def execute(args, **kwargs):
@@ -38,9 +40,23 @@ def ssh_host(node, *, mesh=False):
     return NODES[node] if USE_LAN and not mesh else f"{node}.home.arpa"
 
 
-def ssh(node, *args, interactive=False, mesh=False):
-    command = [
-        "ssh",
+def sudo_agent_environment():
+    socket = os.environ.get("HA_SUDO_AGENT_SOCK")
+    if socket is None:
+        return None
+    try:
+        if socket and stat.S_ISSOCK(Path(socket).stat().st_mode):
+            # OpenSSH requires a local agent socket even with ForwardAgent set.
+            env = os.environ.copy()
+            env["SSH_AUTH_SOCK"] = env.get("SSH_AUTH_SOCK") or socket
+            return env
+    except OSError:
+        pass
+    raise Halt("Start a dedicated sudo SSH agent and set HA_SUDO_AGENT_SOCK")
+
+
+def ssh_options(node, *, mesh=False):
+    options = [
         "-o",
         "BatchMode=yes",
         "-o",
@@ -55,17 +71,22 @@ def ssh(node, *args, interactive=False, mesh=False):
         "ServerAliveCountMax=2",
     ]
     if USE_LAN and not mesh and node in HOST_KEY_ALIASES:
-        command += ["-o", f"HostKeyAlias={HOST_KEY_ALIASES[node]}"]
-    if interactive:
-        command.append("-tt")
-    else:
-        command.append("-n")
+        options += ["-o", f"HostKeyAlias={HOST_KEY_ALIASES[node]}"]
+    return options
+
+
+def ssh(node, *args, privileged=False, mesh=False):
+    env = sudo_agent_environment() if privileged else None
+    terminal = ["-tt"] if privileged and env is None else ["-n", "-T"]
+    forwarding = SUDO_AGENT_FORWARDING if env is not None else ["-o", "ForwardAgent=no"]
+    command = ["ssh", *terminal, *ssh_options(node, mesh=mesh), *forwarding]
     host = ssh_host(node, mesh=mesh)
     result = subprocess.run(
         command + [f"jinji@{host}", shlex.join(args)],
         text=True,
         check=False,
-        stdout=None if interactive else subprocess.PIPE,
+        env=env,
+        stdout=None if privileged else subprocess.PIPE,
     )
     if result.returncode == 255:
         raise Unreachable(f"{node}: SSH connection unavailable")
@@ -91,7 +112,7 @@ def observe(node, action="inspect", **kwargs):
 
 
 def mutate(node, *args):
-    ssh(node, "sudo", AGENT, *args, interactive=True)
+    ssh(node, "sudo", "-k", "--", AGENT, *args, privileged=True)
 
 
 def save(plan):
@@ -259,6 +280,9 @@ def drain_confirmed(plan):
 
 def preflight(plan):
     node = plan["node"]
+    if sudo_agent_environment() is not None:
+        for host in (node, observer(node)):
+            ssh(host, "sudo", "-k", "--", "true", privileged=True)
     info = observe(node)
     if (
         info["current"] != plan["current"]
@@ -292,7 +316,14 @@ def revision_source(revision):
 
 
 def stage_candidate(node, revision, source):
-    execute(["deploy", "--hostname", ssh_host(node), f"{source}#{node}-stage"])
+    command = ["deploy", "--hostname", ssh_host(node), f"{source}#{node}-stage"]
+    if (env := sudo_agent_environment()) is not None:
+        ssh(node, "sudo", "-k", "--", "true", privileged=True)
+        options = [*ssh_options(node), *SUDO_AGENT_FORWARDING, "-T"]
+        command += ["--ssh-opts", " ".join(options), "--interactive-sudo", "false"]
+        execute(command, env=env)
+    else:
+        execute(command)
     info = observe(node)
     staged = info["stage"]
     if not staged or staged["revision"] != revision:

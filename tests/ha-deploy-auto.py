@@ -1,8 +1,10 @@
 import os
 import runpy
+import socket
+import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/ha-deploy.py"
 NODES = {"cubiea5e": "cubie", "rock3b": "rock", "ryzen": "ryzen"}
@@ -131,6 +133,7 @@ class AutoRollout(unittest.TestCase):
 
     def test_ssh_and_stage_use_the_selected_transport(self):
         self.cli["HOST_KEY_ALIASES"] = {"cubiea5e": "cubiea5e.home.arpa"}
+        self.cli["sudo_agent_environment"] = Mock(return_value=None)
         self.cli["execute"] = Mock()
         node = "cubiea5e"
         self.stage(node, REV, SOURCE)
@@ -144,6 +147,46 @@ class AutoRollout(unittest.TestCase):
             self.assertEqual(
                 self.cli["ssh_host"](node, mesh=True), "cubiea5e.home.arpa"
             )
+
+    def test_stage_checks_key_auth_before_running_deploy(self):
+        node = "cubiea5e"
+        self.stage(node, REV, SOURCE)
+        self.cli.update(
+            HOST_KEY_ALIASES={},
+            sudo_agent_environment=Mock(
+                return_value={"HA_SUDO_AGENT_SOCK": "/test", "SSH_AUTH_SOCK": "/test"}
+            ),
+            execute=Mock(),
+            ssh=Mock(side_effect=self.cli["Halt"]("authentication failed")),
+        )
+        with self.assertRaisesRegex(self.cli["Halt"], "authentication failed"):
+            self.stage_candidate(node, REV, SOURCE)
+        self.cli["execute"].assert_not_called()
+        self.cli["ssh"].side_effect = None
+        self.stage_candidate(node, REV, SOURCE)
+        command = self.cli["execute"].call_args.args[0]
+        self.assertIn(
+            "ForwardAgent=$HA_SUDO_AGENT_SOCK", command[command.index("--ssh-opts") + 1]
+        )
+        self.assertEqual(command[command.index("--interactive-sudo") + 1], "false")
+        self.assertEqual(
+            self.cli["execute"].call_args.kwargs["env"]["SSH_AUTH_SOCK"], "/test"
+        )
+
+    def test_empty_login_agent_uses_the_sudo_socket_for_openssh(self):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            socket.socket(socket.AF_UNIX) as agent,
+        ):
+            path = str(Path(directory) / "agent")
+            agent.bind(path)
+            for login, expected in (("", path), ("/login-agent", "/login-agent")):
+                with patch.dict(
+                    os.environ, HA_SUDO_AGENT_SOCK=path, SSH_AUTH_SOCK=login
+                ):
+                    env = self.cli["sudo_agent_environment"]()
+                    self.assertEqual(env["SSH_AUTH_SOCK"], expected)
+                    self.assertEqual(os.environ["SSH_AUTH_SOCK"], login)
 
     def test_start_disconnect_waits_for_the_same_update(self):
         node = "cubiea5e"

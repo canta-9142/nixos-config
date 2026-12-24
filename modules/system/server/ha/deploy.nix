@@ -27,7 +27,11 @@ in
     };
     environment.systemPackages = [ agent ];
     environment.etc = {
-      "sudo-authorized-keys/jinji".source = ../../../../users/jinji/ha-sudo.pub;
+      "sudo-authorized-keys/jinji" = {
+        source = ../../../../users/jinji/ha-sudo.pub;
+        # PAM checks the canonical path, including its parent directories.
+        mode = "0444";
+      };
       "ha-deploy.json".text = builtins.toJSON {
         inherit (config.homelab.ha.member) nodes;
         forgejoVip = config.homelab.ha.forgejo.vip;
