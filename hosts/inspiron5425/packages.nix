@@ -64,6 +64,7 @@
     kooha
     pympress
     github-desktop
+    antigravity-cli
 
     inputs.home-manager.packages.${pkgs.stdenv.hostPlatform.system}.default
     inputs.nclean.packages.${pkgs.stdenv.hostPlatform.system}.default
