@@ -1,10 +1,13 @@
+import io
+import json
 import os
 import runpy
 import socket
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/ha-deploy.py"
 NODES = {"cubiea5e": "cubie", "rock3b": "rock", "ryzen": "ryzen"}
@@ -126,10 +129,98 @@ class AutoRollout(unittest.TestCase):
 
         self.cli["apply"].side_effect = fail
         with self.assertRaisesRegex(
-            self.cli["Halt"], r"cubiea5e:.*ha-deploy resume [a-f0-9]{32}"
+            self.cli["Halt"], r"cubiea5e:.*ha-ctl deploy resume [a-f0-9]{32}"
         ):
             self.run_auto()
         self.cli["apply"].assert_called_once()
+
+    def run_cli(self, *args):
+        environment = {
+            "HA_DEPLOY_NODES": json.dumps(NODES),
+            "HA_DEPLOY_HOST_KEY_ALIASES": "{}",
+        }
+        with (
+            patch.dict(os.environ, environment),
+            patch("sys.argv", ["ha-ctl", *args]),
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            self.cli["main"](Mock())
+        return output.getvalue()
+
+    def test_deploy_can_read_and_resume_an_existing_plan_with_both_flag_positions(self):
+        update_id = "a" * 32
+        node = "cubiea5e"
+        plan = {"id": update_id, "node": node, "phase": "draining"}
+        with tempfile.TemporaryDirectory() as directory:
+            self.cli.update(HOME=Path(directory) / "ha-deploy", resume=Mock())
+            self.cli["HOME"].mkdir()
+            (self.cli["HOME"] / f"{update_id}.json").write_text(json.dumps(plan))
+            output = self.run_cli("--lan", "deploy", "status", update_id)
+            self.assertEqual(json.loads(output), {"plan": plan, "remote": self.info[node]})
+            self.assertTrue(self.cli["USE_LAN"])
+
+            # The compatibility wrapper inserts "deploy" before the original flags.
+            self.run_cli("deploy", "--lan", "--sudo-password", "resume", update_id)
+            self.cli["resume"].assert_called_once_with(plan)
+            self.assertTrue(self.cli["USE_LAN"])
+            self.assertTrue(self.cli["USE_SUDO_PASSWORD"])
+
+    def test_cluster_status_falls_back_and_shows_degraded_cluster_and_replication(self):
+        self.snapshot["quorum"] = False
+        self.snapshot["nodes"][0]["online"] = "false"
+        self.snapshot["nodes"][1]["standby"] = "true"
+        self.snapshot["nodes"].pop()
+        drbd = {
+            "name": "forgejo",
+            "role": "Primary",
+            "devices": [{"disk-state": "UpToDate", "quorum": True}],
+            "connections": [
+                {
+                    "name": "ryzen",
+                    "connection-state": "Connected",
+                    "peer_devices": [
+                        {
+                            "replication-state": "SyncSource",
+                            "peer-disk-state": "Inconsistent",
+                        }
+                    ],
+                }
+            ],
+        }
+        self.cli["observe"].side_effect = [
+            self.cli["Unreachable"]("SSH connection unavailable"),
+            self.snapshot,
+            self.cli["Unreachable"]("SSH connection unavailable"),
+            [drbd],
+            [],
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            self.cli["HOME"] = Path(directory) / "ha-deploy"
+            output = self.run_cli("--lan", "status")
+            self.assertFalse(self.cli["HOME"].exists())
+        self.assertEqual(
+            self.cli["observe"].call_args_list,
+            [
+                call("cubiea5e", "cluster"),
+                call("rock3b", "cluster"),
+                call("cubiea5e", "drbd"),
+                call("rock3b", "drbd"),
+                call("ryzen", "drbd"),
+            ],
+        )
+        for detail in (
+            "Pacemaker (via rock3b)",
+            "Quorum       no",
+            "cubiea5e  offline",
+            "rock3b  online, standby",
+            "ryzen  unreported",
+            "forgejo-drbd  Promoted  rock3b",
+            "cubiea5e  unavailable",
+            "UpToDate (quorum yes)",
+            "Connected, SyncSource, Inconsistent",
+            "ryzen  no Forgejo resource reported",
+        ):
+            self.assertIn(detail, output)
 
     def test_ssh_and_stage_use_the_selected_transport(self):
         self.cli["HOST_KEY_ALIASES"] = {"cubiea5e": "cubiea5e.home.arpa"}

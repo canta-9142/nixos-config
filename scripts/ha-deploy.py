@@ -153,6 +153,72 @@ def observe(node, action="inspect", **kwargs):
     )
 
 
+def print_drbd_status(node):
+    try:
+        resources = observe(node, "drbd")
+    except (Halt, ValueError) as error:
+        print(f"  {node}  unavailable ({error})")
+        return
+    if not resources:
+        print(f"  {node}  no Forgejo resource reported")
+        return
+    resource = resources[0]
+    disks = ", ".join(
+        f"{disk['disk-state']} (quorum {'yes' if disk['quorum'] else 'no'})"
+        for disk in resource.get("devices", [])
+    )
+    print(f"  {node}  {resource['role']}  {disks or 'no local device reported'}")
+    for peer in resource.get("connections", []):
+        name = peer.get("name") or f"peer {peer['peer-node-id']}"
+        states = [peer["connection-state"]]
+        for disk in peer.get("peer_devices", []):
+            states.extend((disk["replication-state"], disk["peer-disk-state"]))
+        print(f"    {name}  {', '.join(states)}")
+
+
+def cluster_status():
+    errors = []
+    for observer_node in NODES:
+        try:
+            snapshot = observe(observer_node, "cluster")
+            break
+        except (Halt, ValueError) as error:
+            errors.append(f"{observer_node} ({error})")
+    else:
+        raise Halt(f"Pacemaker status unavailable from {', '.join(errors)}")
+
+    print(f"Pacemaker (via {observer_node})")
+    print(f"  Quorum       {'yes' if snapshot['quorum'] else 'no'}")
+    print(f"  Maintenance  {'yes' if snapshot['maintenance'] else 'no'}")
+    print(f"  Failures     {'yes' if snapshot['failures'] else 'no'}")
+
+    print("\nNodes")
+    by_name = {node["name"]: node for node in snapshot["nodes"]}
+    for name in sorted(NODES.keys() | by_name.keys()):
+        node = by_name.get(name)
+        if node is None:
+            print(f"  {name}  unreported")
+            continue
+        states = [{"true": "online", "false": "offline"}.get(node.get("online"), "unknown")]
+        states.extend(
+            flag
+            for flag in ("standby", "maintenance", "unclean", "pending", "shutdown")
+            if node.get(flag) == "true"
+        )
+        print(f"  {name}  {', '.join(states)}")
+
+    print("\nResources")
+    if not snapshot["resources"]:
+        print("  none reported")
+    for resource in snapshot["resources"]:
+        placement = ", ".join(resource["nodes"])
+        print(f"  {resource['id']}  {resource['role']}  {placement}".rstrip())
+
+    print("\nForgejo DRBD", flush=True)
+    for node in sorted(NODES):
+        print_drbd_status(node)
+
+
 def mutate(node, *args):
     ssh(node, "sudo", "-k", "--", AGENT, *args, privileged=True)
 
@@ -732,9 +798,10 @@ def auto(revision, preview, allow_reboot):
             subprocess.SubprocessError,
             KeyboardInterrupt,
         ) as error:
-            cli = "ha-deploy --lan" if USE_LAN else "ha-deploy"
+            cli = "ha-ctl --lan" if USE_LAN else "ha-ctl"
             if USE_SUDO_PASSWORD:
                 cli += " --sudo-password"
+            cli += " deploy"
             if plan["phase"] == "planned":
                 retry = f"{cli} auto --rev {rev}"
                 if allow_reboot:
@@ -748,23 +815,25 @@ def auto(revision, preview, allow_reboot):
             ) from error
 
 
-def main(resources):
-    global NODES, HOST_KEY_ALIASES, USE_LAN, USE_SUDO_PASSWORD, SUDO_AGENT_RESOURCES
-    SUDO_AGENT_RESOURCES = resources
-    NODES = json.loads(os.environ["HA_DEPLOY_NODES"])
-    HOST_KEY_ALIASES = json.loads(os.environ["HA_DEPLOY_HOST_KEY_ALIASES"])
-    parser = argparse.ArgumentParser(
-        prog="ha-deploy", description="Deploy NixOS HA nodes"
-    )
+def add_connection_options(parser, *, default=False):
     parser.add_argument(
         "--lan",
         action="store_true",
+        default=default,
         help="Use LAN addresses instead of Mesh hostnames",
     )
     parser.add_argument(
-        "--sudo-password", action="store_true", help="Use sudo password prompts"
+        "--sudo-password",
+        action="store_true",
+        default=default,
+        help="Use sudo password prompts for deployment",
     )
-    actions = parser.add_subparsers(dest="action", required=True)
+
+
+def add_deploy_commands(parser):
+    # ha-deploy forwards its arguments here, including any connection options.
+    add_connection_options(parser, default=argparse.SUPPRESS)
+    actions = parser.add_subparsers(dest="deploy_action", required=True)
     stage_options = actions.add_parser("stage")
     stage_options.add_argument("node", choices=NODES)
     stage_options.add_argument(
@@ -787,30 +856,49 @@ def main(resources):
         if action == "apply":
             options.add_argument("--allow-reboot", action="store_true")
             options.add_argument("--approve-rolling-review", metavar="REASON")
-    args = parser.parse_args()
-    USE_LAN = args.lan
-    USE_SUDO_PASSWORD = args.sudo_password
+
+
+def deploy(args):
     HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if args.action == "status":
+    if args.deploy_action == "status":
         plan = json.loads((HOME / f"{args.id.hex}.json").read_text())
         print(json.dumps({"plan": plan, "remote": observe(plan["node"])}, indent=2))
         return
     with (HOME / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if args.action == "stage":
+        if args.deploy_action == "stage":
             stage(args.node, args.rev)
-        elif args.action == "auto":
+        elif args.deploy_action == "auto":
             auto(args.rev, args.plan, args.allow_reboot)
-        elif args.action == "plan":
+        elif args.deploy_action == "plan":
             make_plan(args.node)
         else:
             plan = json.loads((HOME / f"{args.id.hex}.json").read_text())
-            if args.action == "apply":
+            if args.deploy_action == "apply":
                 apply(plan, args.allow_reboot, args.approve_rolling_review)
-            elif args.action == "recover":
+            elif args.deploy_action == "recover":
                 mutate(plan["node"], "recover", plan["id"])
             else:
                 resume(plan)
+
+
+def main(resources):
+    global NODES, HOST_KEY_ALIASES, USE_LAN, USE_SUDO_PASSWORD, SUDO_AGENT_RESOURCES
+    SUDO_AGENT_RESOURCES = resources
+    NODES = json.loads(os.environ["HA_DEPLOY_NODES"])
+    HOST_KEY_ALIASES = json.loads(os.environ["HA_DEPLOY_HOST_KEY_ALIASES"])
+    parser = argparse.ArgumentParser(prog="ha-ctl", description="Manage NixOS HA nodes")
+    add_connection_options(parser)
+    commands = parser.add_subparsers(dest="command", required=True)
+    add_deploy_commands(commands.add_parser("deploy", help="Deploy NixOS HA nodes"))
+    commands.add_parser("status", help="Show cluster and Forgejo DRBD status")
+    args = parser.parse_args()
+    USE_LAN = args.lan
+    USE_SUDO_PASSWORD = args.sudo_password
+    if args.command == "status":
+        cluster_status()
+    else:
+        deploy(args)
 
 
 def terminate(signum, _frame):
@@ -823,4 +911,4 @@ if __name__ == "__main__":
         with ExitStack() as resources:
             main(resources)
     except (Halt, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
-        sys.exit(f"ha-deploy: {error}")
+        sys.exit(f"ha-ctl: {error}")

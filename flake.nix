@@ -102,6 +102,22 @@
           lib,
           ...
         }:
+        let
+          haCtl = pkgs.writeShellApplication {
+            name = "ha-ctl";
+            runtimeInputs = [
+              pkgs.git
+              pkgs.openssh
+              pkgs.python3
+              inputs.deploy-rs.packages.${system}.default
+            ];
+            text = ''
+              export HA_DEPLOY_NODES=${lib.escapeShellArg (builtins.toJSON deployNodes)}
+              export HA_DEPLOY_HOST_KEY_ALIASES=${lib.escapeShellArg (builtins.toJSON deployHostKeyAliases)}
+              exec python3 ${./scripts/ha-deploy.py} "$@"
+            '';
+          };
+        in
         {
           packages = lib.optionalAttrs (system == "x86_64-linux") {
             rock3b-image = import ./lib/make-extlinux-image.nix {
@@ -124,18 +140,11 @@
               sops
               age
               inputs.deploy-rs.packages.${system}.default
+              haCtl
               (pkgs.writeShellApplication {
                 name = "ha-deploy";
-                runtimeInputs = [
-                  pkgs.git
-                  pkgs.openssh
-                  pkgs.python3
-                  inputs.deploy-rs.packages.${system}.default
-                ];
                 text = ''
-                  export HA_DEPLOY_NODES=${lib.escapeShellArg (builtins.toJSON deployNodes)}
-                  export HA_DEPLOY_HOST_KEY_ALIASES=${lib.escapeShellArg (builtins.toJSON deployHostKeyAliases)}
-                  exec python3 ${./scripts/ha-deploy.py} "$@"
+                  exec ${haCtl}/bin/ha-ctl deploy "$@"
                 '';
               })
             ];
