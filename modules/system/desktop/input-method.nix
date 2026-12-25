@@ -14,6 +14,8 @@
         fcitx5-meltype
         fcitx5-mozc
         fcitx5-gtk
+        fcitx5-skk
+        kdePackages.fcitx5-skk-qt
       ];
       settings.inputMethod = {
         GroupOrder = {
