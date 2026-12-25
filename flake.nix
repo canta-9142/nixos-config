@@ -67,9 +67,6 @@
 
     look.url = "github:kunkka19xx/look";
 
-    ytkew.url = "github:canta-9142/ytkew/feat/add-nix-flake";
-    ytkew.inputs.nixpkgs.follows = "nixpkgs";
-
     ghgrab = {
       url = "github:abhixdd/ghgrab";
       inputs = {

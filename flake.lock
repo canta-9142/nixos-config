@@ -646,8 +646,7 @@
         "noctalia": "noctalia",
         "qshare": "qshare",
         "sops-nix": "sops-nix",
-        "umbriel": "umbriel",
-        "ytkew": "ytkew"
+        "umbriel": "umbriel"
       }
     },
     "rust-overlay": {
@@ -888,27 +887,6 @@
       "original": {
         "owner": "noctalia-dev",
         "repo": "xdg-desktop-portal-umbriel",
-        "type": "github"
-      }
-    },
-    "ytkew": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1788959779,
-        "narHash": "sha256-9LaC06MiaUARqD8vhr32M5t/QTUvnPpLQLkvYHK6geQ=",
-        "owner": "canta-9142",
-        "repo": "ytkew",
-        "rev": "068e10999843ba6d057627d33c4df6e683de5c1f",
-        "type": "github"
-      },
-      "original": {
-        "owner": "canta-9142",
-        "ref": "feat/add-nix-flake",
-        "repo": "ytkew",
         "type": "github"
       }
     }
