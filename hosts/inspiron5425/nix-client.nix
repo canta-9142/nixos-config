@@ -16,7 +16,8 @@
         "@wheel"
       ];
       auto-optimise-store = true;
-      keep-derivations = false;
+      keep-derivations = true;
+      keep-outputs = true;
       max-jobs = 0;
       builders-use-substitutes = true;
     };
