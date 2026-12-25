@@ -23,7 +23,13 @@
     mikuboot.url = "gitlab:EvysGarden/mikuboot";
     mikuboot.inputs.nixpkgs.follows = "nixpkgs";
 
-    nix-packages.url = "github:DanielTallon/nix-packages";
+    nix-packages = {
+      url = "github:DanielTallon/nix-packages";
+      inputs = {
+        nixpkgs.follows = "nixpkgs";
+        home-manager.follows = "home-manager";
+      };
+    };
 
     home-manager.url = "github:nix-community/home-manager";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
@@ -43,6 +49,7 @@
     nclean.inputs.nixpkgs.follows = "nixpkgs";
 
     qshare.url = "github:canta-9142/qshare";
+    qshare.inputs.nixpkgs.follows = "nixpkgs";
 
     # Keep Umbriel's own nixpkgs pin so its binary cache can be used.
     umbriel.url = "github:noctalia-dev/umbriel/cachix";
@@ -50,6 +57,7 @@
     noctalia.url = "github:noctalia-dev/noctalia/cachix";
 
     herdr.url = "github:herdrdev/herdr/v0.8.0";
+    herdr.inputs.nixpkgs.follows = "nixpkgs";
 
     gitwand.url = "github:canta-9142/GitWand-Nix";
     gitwand.inputs.nixpkgs.follows = "nixpkgs";
@@ -60,9 +68,15 @@
     look.url = "github:kunkka19xx/look";
 
     ytkew.url = "github:canta-9142/ytkew/feat/add-nix-flake";
+    ytkew.inputs.nixpkgs.follows = "nixpkgs";
 
-    ghgrab.url = "github:abhixdd/ghgrab";
-    ghgrab.inputs.nixpkgs.follows = "nixpkgs";
+    ghgrab = {
+      url = "github:abhixdd/ghgrab";
+      inputs = {
+        nixpkgs.follows = "nixpkgs";
+        rust-overlay.inputs.nixpkgs.follows = "nixpkgs";
+      };
+    };
 
     nix-exporter.url = "github:canta-9142/nix-exporter";
     nix-exporter.inputs.nixpkgs.follows = "nixpkgs";
