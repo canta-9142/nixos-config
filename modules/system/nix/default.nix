@@ -1,4 +1,4 @@
-{ pkgs, ... }:
+{ inputs, pkgs, ... }:
 
 let
   nh = pkgs.symlinkJoin {
@@ -11,11 +11,16 @@ let
   };
 in
 {
-  nix = {
-    package = pkgs.lixPackageSets.stable.lix;
-    settings.experimental-features = [
+  imports = [ inputs.determinate.nixosModules.default ];
+
+  nix.settings = {
+    extra-experimental-features = [
       "nix-command"
       "flakes"
+    ];
+    extra-substituters = [ "https://install.determinate.systems" ];
+    extra-trusted-public-keys = [
+      "cache.flakehub.com-3:hJuILl5sVK4iKm86JzgdXW12Y2Hwd5G07qKtHTOcDCM="
     ];
   };
 

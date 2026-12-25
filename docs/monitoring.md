@@ -32,7 +32,7 @@ curl -fsS http://127.0.0.1:9090/api/v1/targets
 
 ## Nix CI のビルドを確認する
 
-Grafana の **Nix CI** ダッシュボードに、Forgejo の `build-and-publish` と `update-lock` のビルド工程が出る。**実行中の CI** では run、job、計測中のコマンド、Nix/Lix が開始を報告した derivation と経過時間を確認できる。右側の **Ryzen の稼働ビルド数** は `nix-exporter` によるホスト全体の観測値。CI 以外からのビルドも含む。
+Grafana の **Nix CI** ダッシュボードに、Forgejo の `build-and-publish` と `update-lock` のビルド工程が出る。**実行中の CI** では run、job、計測中のコマンド、Nix が開始を報告した derivation と経過時間を確認できる。右側の **Ryzen の稼働ビルド数** は `nix-exporter` によるホスト全体の観測値。CI 以外からのビルドも含む。
 
 **完了した CI と前回成功比** では、Job 全体と各工程を、同じリポジトリ・Job で今回の開始前に完了した直近の成功と比較する。正の差分は前回より時間がかかったことを示す。比較対象の成功や対応する工程が Tempo にない場合は `—` を表示する。表示期間より前の成功も、Tempo の保持期間内なら比較対象になる。
 
@@ -43,3 +43,11 @@ Grafana の **Nix CI** ダッシュボードに、Forgejo の `build-and-publish
 ライブ状態は Ryzen の Node Exporter 経由で5秒間隔で収集する。短い処理はトレースに記録されてもライブ一覧に出ない場合がある。トレースは Ryzen から ROCK の OTLP Collector へ送信し、Tempo のローカルストレージに7日間保存する。送信に失敗した場合は CI ログに `nix-ci-trace` の警告を出し、元のコマンドの終了結果を維持する。
 
 両ホストへの設定適用後、Forgejo で手動実行し、実行中の一覧に run が現れることと、終了後に同じ run のトレースが開けることを確認する。
+
+`nix-ci-trace` は `--log-format internal-json` の activity 種別（copy・transfer・build・substitution）を読む。種別の番号は Lix と Determinate Nix で共通。Determinate Nix 独自の種別は無視する。Determinate Nix 自体の OpenTelemetry 出力は、`OTEL_EXPORTER_OTLP_ENDPOINT` か `otlp-endpoint` を設定しない限り無効で、CI のトレースと二重に送信されない。
+
+`nix-exporter` は `nix.package` の Nix、`nixbld` グループ、`nix-daemon.service` の cgroup を使ってビルドを検出する。Nix の実装を切り替えた後は、Ryzen でビルドを実行しながら次の値が増えることと、`nix_exporter_collection_success` が `1` のままであることを確認する。
+
+```console
+curl -fsS http://127.0.0.1:9110/metrics | grep -E '^nix_exporter_(active_builds|collection_success) '
+```

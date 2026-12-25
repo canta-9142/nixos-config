@@ -35,7 +35,7 @@ REMOTE
 
 # Interactive builds are unsigned; trust the pinned SSH identity of Ryzen.
 nix copy --from "ssh-ng://$host" --no-check-sigs "$result"
-# Keep the copied system GC-rooted while nh applies it. Lix's nix copy does
-# not support --out-link, so register the local root separately.
+# Keep the copied system GC-rooted while nh applies it. Registering the root
+# via nix-store remains compatible before and after switching off Lix.
 nix-store --realise "$result" --add-root "$local_dir/result" --indirect > /dev/null
 nh os "$action" "$local_dir/result" "$@"

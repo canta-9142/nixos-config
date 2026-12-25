@@ -4,6 +4,8 @@
   inputs = {
     flake-parts.url = "github:hercules-ci/flake-parts";
 
+    determinate.url = "https://flakehub.com/f/DeterminateSystems/determinate/3";
+
     nixpkgs.url = "https://channels.nixos.org/nixos-unstable/nixexprs.tar.zst";
     nixpkgs-master.url = "github:NixOS/nixpkgs/master";
     deploy-rs = {
@@ -81,11 +83,13 @@
 
   nixConfig = {
     extra-substituters = [
+      "https://install.determinate.systems"
       "https://noctalia.cachix.org"
       "https://look.cachix.org"
     ];
 
     extra-trusted-public-keys = [
+      "cache.flakehub.com-3:hJuILl5sVK4iKm86JzgdXW12Y2Hwd5G07qKtHTOcDCM="
       "noctalia.cachix.org-1:pCOR47nnMEo5thcxNDtzWpOxNFQsBRglJzxWPp3dkU4="
       "look.cachix.org-1:8elPCeSVBzlDZXqIRKBK9GyLIK/Hoe1xiWZF0ir7uX4="
     ];

@@ -44,6 +44,43 @@ Ryzen に新設定を適用し、
 sudo rm -rf -- /srv/kernel/ccache
 ```
 
+## Nix の実装
+
+全4台で [Determinate Nix](https://docs.determinate.systems/) を使う。`modules/system/nix/default.nix` が
+FlakeHub の `DeterminateSystems/determinate` の NixOS モジュールを読み込み、`nix.package` と
+`nix-daemon.service` を Determinate Nix と `determinate-nixd` に置き換える。
+`config.nix.package` を参照する builder、CI、キャッシュ公開・ミラー同期、`nsr` / `nbr` も同じ Nix を使う。
+
+`/etc/nix/nix.conf` は `determinate-nixd` が管理する。NixOS の `nix.settings` は
+`/etc/nix/nix.custom.conf` に書き出され、`nix.conf` から読み込まれる。
+設定は引き続き `nix.settings` で行い、`/etc/nix/nix.conf` を直接編集しない。
+flake は既定で有効だが、明示のため `extra-experimental-features` に `nix-command` と `flakes` を残している。
+
+Determinate Nix のビルド済みバイナリは `https://install.determinate.systems` から取得する。
+flake の `nixConfig` と各ホストの `nix.settings` の両方に取得先と公開鍵を設定している。
+`determinate` 入力には `follows` を付けない。付けると公式キャッシュと一致せず、
+特に ARM 2台分を Ryzen の binfmt でソースビルドすることになる。
+
+### Lix からの切り替え（初回のみ）
+
+切り替え前の daemon は Determinate のキャッシュを信頼していない。
+信頼していない場合もソースビルドで適用できるが、時間がかかる。
+非 trusted の `nix-ci` が CI で同じビルドを行わないよう、Ryzen から順に適用する。
+
+```console
+nh os switch -- \
+  --option extra-substituters https://install.determinate.systems \
+  --option extra-trusted-public-keys cache.flakehub.com-3:hJuILl5sVK4iKm86JzgdXW12Y2Hwd5G07qKtHTOcDCM=
+```
+
+1. Ryzen に適用する。
+2. Inspiron に適用する。
+3. ROCK 3B と Cubie A5E を `ha-deploy` で適用する。カーネルと HA 定義は変わらないため、再起動を伴わない切り替えになる。
+
+適用後は各ホストで `nix --version` が `Determinate Nix` を表示し、
+`systemctl status nix-daemon` の実行コマンドが `determinate-nixd` であることを確認する。
+Ryzen では [監視の手順](monitoring.md#nix-ci-のビルドを確認する) に従い、`nix-exporter` がビルドを数えることも確認する。
+
 ## CI とキャッシュ
 
 `.forgejo/workflows/nix-cache.yml` の一つのワークフローで全ホストを扱う。
