@@ -14,9 +14,9 @@ trap 'find "$build_roots_dir" -maxdepth 1 -type l -delete; rmdir -- "$build_root
 
 build_cache_kernels "$build_roots_dir/kernel" "${targets[@]}"
 ci_trace nix 'nix flake check' nix flake check --accept-flake-config --no-update-lock-file \
-  --max-jobs 4 --cores 4
+  --max-jobs 6 --cores 4
 ci_trace nix 'nix build' nix build --accept-flake-config --no-update-lock-file \
-  --max-jobs 4 --cores 4 --json --out-link result \
+  --max-jobs 6 --cores 4 --json --out-link result \
   "${targets[@]}" > "$RUNNER_TEMP/cache-build-results.json"
 nix shell --inputs-from . nixpkgs#jq -c jq -er \
   '[.[].outputs[]] | unique | .[]' "$RUNNER_TEMP/cache-build-results.json" \
@@ -24,7 +24,7 @@ nix shell --inputs-from . nixpkgs#jq -c jq -er \
 
 test -s "$RUNNER_TEMP/cache-paths"
 ci_trace nix 'nix print-dev-env' nix print-dev-env --accept-flake-config --no-update-lock-file \
-  --max-jobs 4 --cores 4 --profile "$build_roots_dir/profile" \
+  --max-jobs 6 --cores 4 --profile "$build_roots_dir/profile" \
   .#devShells.x86_64-linux.default >/dev/null
 readlink -e -- "$build_roots_dir/profile" >> "$RUNNER_TEMP/cache-paths"
 mapfile -t paths < "$RUNNER_TEMP/cache-paths"
