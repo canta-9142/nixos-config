@@ -445,7 +445,13 @@ def revision_source(revision):
 
 
 def stage_candidate(node, revision, source):
-    command = ["deploy", "--hostname", ssh_host(node), f"{source}#{node}-stage"]
+    command = [
+        "deploy",
+        "--skip-checks",
+        "--hostname",
+        ssh_host(node),
+        f"{source}#{node}-stage",
+    ]
     if (env := sudo_agent_environment()) is not None:
         ssh(node, "sudo", "-k", "--", "true", privileged=True)
         options = [*ssh_options(node), *agent_forwarding(env), "-T"]

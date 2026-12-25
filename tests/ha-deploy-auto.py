@@ -234,7 +234,13 @@ class AutoRollout(unittest.TestCase):
             self.cli["USE_LAN"] = lan
             self.stage_candidate(node, REV, SOURCE)
             self.cli["execute"].assert_called_with(
-                ["deploy", "--hostname", host, f"{SOURCE}#{node}-stage"]
+                [
+                    "deploy",
+                    "--skip-checks",
+                    "--hostname",
+                    host,
+                    f"{SOURCE}#{node}-stage",
+                ]
             )
             self.assertEqual(self.cli["ssh_host"](node), host)
             self.assertEqual(
@@ -261,6 +267,7 @@ class AutoRollout(unittest.TestCase):
         self.cli["ssh"].side_effect = None
         self.stage_candidate(node, REV, SOURCE)
         command = self.cli["execute"].call_args.args[0]
+        self.assertIn("--skip-checks", command)
         self.assertIn(
             'ForwardAgent="/sudo agent/socket"',
             shlex.split(command[command.index("--ssh-opts") + 1]),
