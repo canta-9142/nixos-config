@@ -19,5 +19,6 @@
   programs.fish.shellFunctions = {
     nsr.body = "nixos-remote-rebuild switch $argv";
     nbr.body = "nixos-remote-rebuild boot $argv";
+    ntr.body = "nixos-remote-rebuild test $argv";
   };
 }

@@ -45,6 +45,7 @@ in
   programs.fish.shellAbbrs = {
     nbl = "nh os boot --builders '' --max-jobs 10";
     nsl = "nh os switch --builders '' --max-jobs 10";
+    ntl = "nh os test --builders '' --max-jobs 10";
   };
   environment.sessionVariables.NH_OS_FLAKE = "/home/jinji/nixos-config#inspiron5425";
 
