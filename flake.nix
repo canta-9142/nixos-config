@@ -98,10 +98,7 @@
     inputs@{ self, flake-parts, ... }:
     let
       deployNodes = import ./lib/ha-deploy-nodes.nix;
-      deployHostKeyAliases = {
-        cubiea5e = "cubiea5e.home.arpa";
-        ryzen = "ryzen.home.arpa";
-      };
+      deployHostKeyAliases = import ./lib/ha-deploy-host-key-aliases.nix;
     in
     flake-parts.lib.mkFlake { inherit inputs; } {
       systems = [
@@ -116,22 +113,6 @@
           lib,
           ...
         }:
-        let
-          haCtl = pkgs.writeShellApplication {
-            name = "ha-ctl";
-            runtimeInputs = [
-              pkgs.git
-              pkgs.openssh
-              pkgs.python3
-              inputs.deploy-rs.packages.${system}.default
-            ];
-            text = ''
-              export HA_DEPLOY_NODES=${lib.escapeShellArg (builtins.toJSON deployNodes)}
-              export HA_DEPLOY_HOST_KEY_ALIASES=${lib.escapeShellArg (builtins.toJSON deployHostKeyAliases)}
-              exec python3 ${./scripts/ha-deploy.py} "$@"
-            '';
-          };
-        in
         {
           packages = lib.optionalAttrs (system == "x86_64-linux") {
             rock3b-image = import ./lib/make-extlinux-image.nix {
@@ -145,23 +126,9 @@
               baseName = "cubiea5e-nvme";
             };
           };
-          devShells.default = pkgs.mkShellNoCC {
-            packages = with pkgs; [
-              nixfmt-tree
-              statix
-              deadnix
-              nixd
-              sops
-              age
-              inputs.deploy-rs.packages.${system}.default
-              haCtl
-              (pkgs.writeShellApplication {
-                name = "ha-deploy";
-                text = ''
-                  exec ${haCtl}/bin/ha-ctl deploy "$@"
-                '';
-              })
-            ];
+          devShells.default = import ./lib/devshell.nix {
+            inherit pkgs deployNodes deployHostKeyAliases;
+            deployRs = inputs.deploy-rs.packages.${system}.default;
           };
 
           checks =
