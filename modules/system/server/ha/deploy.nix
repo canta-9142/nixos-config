@@ -12,6 +12,7 @@ let
       pkgs.systemd
       config.nix.package
       pkgs.pacemaker
+      pkgs.corosync
       pkgs.drbd
     ];
     text = ''

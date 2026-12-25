@@ -31,7 +31,7 @@ HTTP_TIMEOUT = 4
 USE_LAN = False
 USE_SUDO_PASSWORD = False
 SUDO_AGENT_SOCKET = None
-SUDO_AGENT_FORWARDING = ("-o", "ForwardAgent=$HA_SUDO_AGENT_SOCK")
+DRBD_DISKS = {"rock3b", "cubiea5e"}
 
 
 def execute(args, **kwargs):
@@ -117,11 +117,17 @@ def ssh_options(node, *, mesh=False):
     return options
 
 
+def agent_forwarding(env):
+    if env is None:
+        return ("-o", "ForwardAgent=no")
+    socket = json.dumps(env["HA_SUDO_AGENT_SOCK"], ensure_ascii=False)
+    return ("-o", f"ForwardAgent={socket}")
+
+
 def ssh(node, *args, privileged=False, mesh=False):
     env = sudo_agent_environment() if privileged else None
     terminal = ["-tt"] if privileged and env is None else ["-n", "-T"]
-    forwarding = SUDO_AGENT_FORWARDING if env is not None else ["-o", "ForwardAgent=no"]
-    command = ["ssh", *terminal, *ssh_options(node, mesh=mesh), *forwarding]
+    command = ["ssh", *terminal, *ssh_options(node, mesh=mesh), *agent_forwarding(env)]
     host = ssh_host(node, mesh=mesh)
     result = subprocess.run(
         command + [f"jinji@{host}", shlex.join(args)],
@@ -223,11 +229,14 @@ def mutate(node, *args):
     ssh(node, "sudo", "-k", "--", AGENT, *args, privileged=True)
 
 
-def save(plan):
-    dst = HOME / f"{plan['id']}.json"
+def write_state(dst, state):
     tmp = dst.with_suffix(".tmp")
-    tmp.write_text(json.dumps(plan, indent=2) + "\n")
+    tmp.write_text(json.dumps(state, indent=2) + "\n")
     tmp.replace(dst)
+
+
+def save(plan):
+    write_state(HOME / f"{plan['id']}.json", plan)
 
 
 def wait_for(description, check, timeout, interval=4):
@@ -266,27 +275,42 @@ def observer(node):
     return next(peer for peer in NODES if peer != node)
 
 
-def require_cluster(cluster, healthy_peers=False, target=None):
+def standby_host():
+    # Serialize new standby requests on the same member for node and deploy commands.
+    return min(NODES)
+
+
+def member_available(state, standby=None):
+    return (
+        state.get("online") == "true"
+        and state.get("unclean") == "false"
+        and not any(
+            state.get(flag) == "true" for flag in ("maintenance", "pending", "shutdown")
+        )
+        and (standby is None or state.get("standby") == standby)
+    )
+
+
+def cluster_members(cluster, *, allow_failures=False):
     nodes = {node["name"]: node for node in cluster["nodes"]}
     if (
         not cluster["quorum"]
-        or cluster["failures"]
+        or (cluster["failures"] and not allow_failures)
         or cluster["maintenance"]
         or set(nodes) != set(NODES)
     ):
         raise Halt("Cluster membership, quorum, or resource health failed")
+    return nodes
+
+
+def require_cluster(cluster, healthy_peers=False, target=None):
+    nodes = cluster_members(cluster)
     for name, state in nodes.items():
         if healthy_peers and name == target:
             continue
-        if (
-            state.get("online") != "true"
-            or state.get("standby") != "false"
-            or state.get("unclean") != "false"
-            or state.get("maintenance") == "true"
-            or state.get("pending") == "true"
-            or state.get("shutdown") == "true"
-        ):
+        if not member_available(state, standby="false"):
             raise Halt(f"{name} is not available for cluster service")
+    return nodes
 
 
 def drbd(node, role=None, synchronized=False):
@@ -356,9 +380,9 @@ def resources_healthy(plan, cluster, both_replicas=False):
         if len(vip) != 1 or vip != by_id.get("forgejo-web"):
             return False
         owner = next(iter(vip))
-        if owner not in ("rock3b", "cubiea5e") or not drbd(owner, "Primary"):
+        if owner not in DRBD_DISKS or not drbd(owner, "Primary"):
             return False
-        other = "cubiea5e" if owner == "rock3b" else "rock3b"
+        other = next(iter(DRBD_DISKS - {owner}))
         if (both_replicas or other != plan["node"]) and not drbd(other, "Secondary"):
             return False
         if not any(http(peer, plan["health"]["forgejo-app"]) for peer in peers):
@@ -372,12 +396,9 @@ def drain_confirmed(plan):
     snapshot = observe(observer(plan["node"]), "cluster")
     if snapshot["cib"] != plan["cib"]:
         raise Halt("CIB configuration changed during evacuation")
-    require_cluster(snapshot, healthy_peers=True, target=plan["node"])
-    target = next(node for node in snapshot["nodes"] if node["name"] == plan["node"])
+    nodes = require_cluster(snapshot, healthy_peers=True, target=plan["node"])
     return (
-        target.get("standby") == "true"
-        and target.get("online") == "true"
-        and target.get("unclean") == "false"
+        member_available(nodes[plan["node"]], standby="true")
         and not any(
             plan["node"] in item["nodes"] and active(item)
             for item in snapshot["resources"]
@@ -389,7 +410,7 @@ def drain_confirmed(plan):
 def preflight(plan):
     node = plan["node"]
     if sudo_agent_environment() is not None:
-        for host in (node, observer(node)):
+        for host in dict.fromkeys((node, standby_host())):
             ssh(host, "sudo", "-k", "--", "true", privileged=True)
     info = observe(node)
     if (
@@ -427,8 +448,8 @@ def stage_candidate(node, revision, source):
     command = ["deploy", "--hostname", ssh_host(node), f"{source}#{node}-stage"]
     if (env := sudo_agent_environment()) is not None:
         ssh(node, "sudo", "-k", "--", "true", privileged=True)
-        options = [*ssh_options(node), *SUDO_AGENT_FORWARDING, "-T"]
-        command += ["--ssh-opts", " ".join(options), "--interactive-sudo", "false"]
+        options = [*ssh_options(node), *agent_forwarding(env), "-T"]
+        command += ["--ssh-opts", shlex.join(options), "--interactive-sudo", "false"]
         execute(command, env=env)
     else:
         execute(command)
@@ -444,6 +465,22 @@ def stage(node, revision):
     print(stage_candidate(node, rev, source)["stage"]["system"])
 
 
+def evacuation_plan(node, info, snapshot):
+    return {
+        "node": node,
+        "boot_id": info["boot_id"],
+        "cib": snapshot["cib"],
+        "health": info["inventory"]["health"],
+        "resources": sorted(
+            {
+                resource["id"]
+                for resource in snapshot["resources"]
+                if active(resource) and not resource["id"].startswith("forgejo-drbd")
+            }
+        ),
+    }
+
+
 def build_plan(node, info, snapshot=None):
     stage_info = info["stage"]
     if not stage_info:
@@ -456,23 +493,13 @@ def build_plan(node, info, snapshot=None):
     review = stage_info["review_reasons"]
     reboot = stage_info["reboot_reasons"]
     return {
+        **evacuation_plan(node, info, snapshot),
         "id": uuid.uuid4().hex,
-        "node": node,
         "stage": stage_info,
         "phase": "planned",
         "mode": "review" if review else ("reboot" if reboot else "live"),
         "current": info["current"],
-        "boot_id": info["boot_id"],
         "profile": info["profile"],
-        "cib": snapshot["cib"],
-        "health": info["inventory"]["health"],
-        "resources": sorted(
-            {
-                resource["id"]
-                for resource in snapshot["resources"]
-                if active(resource) and not resource["id"].startswith("forgejo-drbd")
-            }
-        ),
     }
 
 
@@ -510,12 +537,11 @@ def resume(plan):
         return
     if plan["phase"] == "draining":
         cluster_state = observe(observer(node), "cluster")
-        require_cluster(cluster_state, healthy_peers=True, target=node)
+        nodes = require_cluster(cluster_state, healthy_peers=True, target=node)
         if cluster_state["cib"] != plan["cib"]:
             raise Halt("CIB configuration changed before evacuation")
-        target = next(item for item in cluster_state["nodes"] if item["name"] == node)
-        if target["standby"] != "true":
-            mutate(observer(node), "standby", node, "on")
+        if nodes[node]["standby"] != "true":
+            mutate(standby_host(), "standby", node, "on")
         wait_for(
             "Waiting for Pacemaker to evacuate the node",
             lambda: drain_confirmed(plan),
@@ -570,7 +596,7 @@ def resume(plan):
     if target.get("online") != "true":
         raise Halt("Updated node has not rejoined Corosync")
     if target["standby"] == "true":
-        mutate(peer, "standby", node, "off")
+        mutate(node, "standby", node, "off")
 
     def rejoined():
         summary = observe(peer, "cluster")
@@ -676,6 +702,273 @@ def finish_boot(plan):
         )
     mutate(node, "finish-reboot", plan["id"])
     expect_phase(plan, "committed", 15)
+
+
+def node_operation_info(node, info=None):
+    if info is None:
+        info = observe(node)
+    if info.get("node") != node or not info.get("node_operations"):
+        raise Halt(f"{node}: deploy a system with node operations support first")
+    update = info["update"]
+    if update and update["phase"] not in ("committed", "rolled-back"):
+        raise Halt(f"{node}: resolve outstanding deployment {update['id']}")
+    return info
+
+
+def node_snapshot(node, plan=None, *, recovery=False):
+    snapshot = observe(node if recovery else observer(node), "cluster")
+    if plan and snapshot["cib"] != plan["cib"]:
+        raise Halt("CIB configuration changed during the node operation")
+    if recovery:
+        nodes = cluster_members(snapshot, allow_failures=True)
+    else:
+        nodes = require_cluster(snapshot, healthy_peers=True, target=node)
+    return snapshot, nodes
+
+
+def new_node_plan(node, info, snapshot):
+    return {
+        **evacuation_plan(node, info, snapshot),
+        "system": info["current"],
+        "drbd": any(
+            active(resource) and resource["id"] in ("forgejo-drbd", "forgejo-vip")
+            for resource in snapshot["resources"]
+        ),
+    }
+
+
+def surviving_drbd_ready(plan):
+    if not plan["drbd"]:
+        return True
+    survivors = set(NODES) - {plan["node"]}
+    if len(survivors) != 2 or not survivors & DRBD_DISKS:
+        return False
+    for name in sorted(survivors):
+        other = next(iter(survivors - {name}))
+        disk_state = "UpToDate" if name in DRBD_DISKS else "Diskless"
+        peer_state = "UpToDate" if other in DRBD_DISKS else "Diskless"
+        resources = observe(name, "drbd")
+        if len(resources) != 1 or resources[0]["name"] != "forgejo":
+            return False
+        resource = resources[0]
+        devices = resource["devices"]
+        if (
+            len(devices) != 1
+            or devices[0]["disk-state"] != disk_state
+            or (name in DRBD_DISKS and devices[0]["quorum"] is not True)
+        ):
+            return False
+        if not any(
+            peer.get("name") == other
+            and peer["connection-state"] == "Connected"
+            and any(
+                disk["replication-state"] == "Established"
+                and disk["peer-disk-state"] == peer_state
+                for disk in peer["peer_devices"]
+            )
+            for peer in resource["connections"]
+        ):
+            return False
+    return True
+
+
+def node_online(node, path, plan, *, after_reboot=False):
+    def ready():
+        snapshot, nodes = node_snapshot(
+            node, plan if after_reboot else None, recovery=not after_reboot
+        )
+        if not member_available(nodes[node]):
+            return None
+        info = node_operation_info(node)
+        if after_reboot:
+            if info["boot_id"] == plan["boot_id"]:
+                return None
+            if info["booted"] != plan["system"] or info["current"] != plan["system"]:
+                raise Halt(f"{node}: booted a different system from {plan['system']}")
+            if USE_LAN and node == "ryzen":
+                observe(node, mesh=True)
+        return snapshot, nodes, info
+
+    snapshot, nodes, info = wait_for(
+        f"Waiting for {node} to join Pacemaker", ready, 300
+    )
+    for peer, state in nodes.items():
+        if peer != node and state.get("online") == "true":
+            node_operation_info(peer)
+    if not plan or plan["cib"] != snapshot["cib"]:
+        plan = new_node_plan(node, info, snapshot)
+    write_state(path, plan)
+    if nodes[node].get("standby") == "true":
+        mutate(node, "standby", node, "off")
+    print(f"{node}: waiting for cluster resources and DRBD recovery", flush=True)
+
+    def recovered():
+        snapshot, nodes = node_snapshot(node, plan, recovery=True)
+        return (
+            not snapshot["failures"]
+            and all(
+                member_available(state, standby="false") for state in nodes.values()
+            )
+            and (
+                not plan["drbd"]
+                or all(drbd(name, synchronized=True) for name in sorted(DRBD_DISKS))
+            )
+            and resources_healthy(plan, snapshot, both_replicas=True)
+        )
+
+    wait_for(f"Waiting for {node} and its resources to recover", recovered, 600)
+    path.unlink(missing_ok=True)
+    print(f"{node}: online and cluster resources healthy")
+
+
+def node_power_operation(node, action, path, plan):
+    _, nodes = node_snapshot(node, plan)
+    if nodes[node].get("online") == "true":
+        try:
+            info = node_operation_info(node)
+        except Unreachable:
+            if not plan.get("power"):
+                raise
+        else:
+            if info["boot_id"] != plan["boot_id"]:
+                if plan.get("power") == "reboot":
+                    node_online(node, path, plan, after_reboot=True)
+                    return
+                raise Halt(
+                    f"{node}: boot ID changed. Bring the node online before starting another operation"
+                )
+            if action == "reboot" and (
+                info["current"] != plan["system"] or info["profile"] != plan["system"]
+            ):
+                raise Halt(
+                    f"{node}: the running system and boot profile must match the maintenance plan"
+                )
+            for peer in NODES.keys() - {node}:
+                node_operation_info(peer)
+            if not drain_confirmed(plan) or not surviving_drbd_ready(plan):
+                raise Halt("Recheck failed for evacuation or surviving DRBD quorum")
+            plan["power"] = action
+            write_state(path, plan)
+            print(f"{node}: requesting {action}", flush=True)
+            try:
+                mutate(
+                    node,
+                    "node-power",
+                    "reboot" if action == "reboot" else "poweroff",
+                    plan["boot_id"],
+                    plan["cib"],
+                    plan["system"],
+                )
+            except Unreachable:
+                pass  # The request can close SSH before it is acknowledged.
+    if plan.get("power") != action:
+        raise Halt(f"{node}: the node left Pacemaker before the power request")
+    if action == "reboot":
+        node_online(node, path, plan, after_reboot=True)
+        return
+
+    def departed():
+        snapshot, nodes = node_snapshot(node, plan)
+        target = nodes[node]
+        return (
+            target.get("online") == "false"
+            and target.get("unclean") == "false"
+            and resources_healthy(plan, snapshot)
+            and surviving_drbd_ready(plan)
+        )
+
+    wait_for(f"Waiting for {node} to leave Pacemaker cleanly", departed, 300)
+    print(
+        f"{node}: left Pacemaker in standby. After power-on, run {node_command_hint('online', node)}"
+    )
+
+
+def node_command_hint(action, node):
+    options = (" --lan" if USE_LAN else "") + (
+        " --sudo-password" if USE_SUDO_PASSWORD else ""
+    )
+    return f"ha-ctl{options} node {action} {node}"
+
+
+def operate_node(action, node, path):
+    plan = json.loads(path.read_text()) if path.exists() else None
+    if action == "online":
+        node_online(node, path, plan)
+        return
+    if plan and plan.get("power"):
+        if plan["power"] != action:
+            raise Halt(
+                f"{node}: finish the pending {plan['power']} before requesting {action}"
+            )
+        node_power_operation(node, action, path, plan)
+        return
+
+    snapshot, nodes = node_snapshot(node, plan)
+    target = nodes[node]
+    if not member_available(target):
+        raise Halt(f"{node}: the node must be online and healthy to enter standby")
+    info = node_operation_info(node)
+    if action == "reboot" and info["current"] != info["profile"]:
+        raise Halt(f"{node}: the boot profile differs from the running system")
+    if plan and info["boot_id"] != plan["boot_id"]:
+        raise Halt(f"{node}: boot ID changed since the maintenance plan was saved")
+    for peer in NODES.keys() - {node}:
+        node_operation_info(peer)
+    if not plan:
+        if target.get("standby") != "false":
+            raise Halt(
+                f"{node}: standby is already set and no evacuation plan is saved. "
+                f"Run {node_command_hint('online', node)} before starting a new evacuation"
+            )
+        plan = new_node_plan(node, info, snapshot)
+        if (
+            plan["drbd"]
+            and not all(drbd(name, synchronized=True) for name in sorted(DRBD_DISKS))
+        ) or not resources_healthy(plan, snapshot):
+            raise Halt("Cluster resources or Forgejo DRBD are unhealthy before standby")
+        write_state(path, plan)
+    if target.get("standby") != "true":
+        print(f"{node}: requesting standby", flush=True)
+        mutate(standby_host(), "standby", node, "on")
+    wait_for(
+        f"Waiting for {node} to evacuate and the remaining DRBD peers to settle",
+        lambda: drain_confirmed(plan) and surviving_drbd_ready(plan),
+        300,
+    )
+    if action == "standby":
+        print(f"{node}: standby and cluster resources healthy")
+    else:
+        node_power_operation(node, action, path, plan)
+
+
+def node_operation(action, node):
+    HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = HOME / f"node-{node}.json"
+    with (HOME / "lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise Halt(
+                "Another deployment or node operation is running from this state directory"
+            ) from error
+        try:
+            operate_node(action, node, path)
+        except (
+            Halt,
+            OSError,
+            ValueError,
+            KeyError,
+            subprocess.SubprocessError,
+            KeyboardInterrupt,
+        ) as error:
+            if not path.exists():
+                raise
+            detail = str(error) or "interrupted"
+            status = "ha-ctl --lan status" if USE_LAN else "ha-ctl status"
+            raise Halt(
+                f"{detail}. Check {status}. Retry {node_command_hint(action, node)} "
+                f"or resume service with {node_command_hint('online', node)} once the node has joined"
+            ) from error
 
 
 def rollout_order(nodes, snapshot):
@@ -892,11 +1185,24 @@ def main(resources):
     commands = parser.add_subparsers(dest="command", required=True)
     add_deploy_commands(commands.add_parser("deploy", help="Deploy NixOS HA nodes"))
     commands.add_parser("status", help="Show cluster and Forgejo DRBD status")
+    nodes = commands.add_parser("node", help="Operate a single HA node")
+    node_actions = nodes.add_subparsers(dest="node_action", required=True)
+    for action, help_text in (
+        ("standby", "Evacuate resources and keep the node in standby"),
+        ("reboot", "Evacuate, reboot, and return the node to service"),
+        ("shutdown", "Evacuate and power off the node"),
+        ("online", "Return a running node to cluster service"),
+    ):
+        node_actions.add_parser(action, help=help_text).add_argument(
+            "node", choices=NODES
+        )
     args = parser.parse_args()
     USE_LAN = args.lan
     USE_SUDO_PASSWORD = args.sudo_password
     if args.command == "status":
         cluster_status()
+    elif args.command == "node":
+        node_operation(args.node_action, args.node)
     else:
         deploy(args)
 

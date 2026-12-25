@@ -106,6 +106,7 @@ def inspect():
         "booted": path_at(BOOTED),
         "boot_id": BOOT_ID.read_text().strip(),
         "profile": path_at(PROFILE),
+        "node_operations": True,
         "inventory": read(current / CONFIG),
         "update": read(STATE) if STATE.exists() else None,
         "stage": None,
@@ -166,6 +167,120 @@ def cluster():
         ],
         "failures": bool(xml.findall("./failures/failure")),
     }
+
+
+def check_member(state, standby=None):
+    if (
+        state.get("online") != "true"
+        or state.get("unclean") != "false"
+        or any(
+            state.get(flag) == "true" for flag in ("maintenance", "pending", "shutdown")
+        )
+        or (standby is not None and state.get("standby") != standby)
+    ):
+        raise ValueError(f"{state['name']} is unavailable for this operation")
+
+
+def check_members(snapshot, known):
+    nodes = {item["name"]: item for item in snapshot["nodes"]}
+    if (
+        set(nodes) != known
+        or not snapshot["quorum"]
+        or snapshot["maintenance"]
+        or snapshot["failures"]
+    ):
+        raise ValueError("Cluster membership, quorum, or resource health failed")
+    return nodes
+
+
+def power_jobs():
+    jobs = run(
+        "systemctl", "list-jobs", "--no-legend", "--plain", "--no-pager", capture=True
+    )
+    units = {
+        fields[1] for line in jobs.splitlines() if len(fields := line.split()) >= 2
+    }
+    return units & {"reboot.target", "poweroff.target", "halt.target", "kexec.target"}
+
+
+def set_standby(node, value, known):
+    if node not in known or value not in ("on", "off"):
+        raise ValueError("Unknown cluster node or standby value")
+    if value == "on":
+        for name, state in check_members(cluster(), known).items():
+            check_member(state, standby=None if name == node else "false")
+    elif node == os.uname().nodename:
+        if power_jobs():
+            raise ValueError(
+                "Wait for the pending power operation before releasing standby"
+            )
+        require_no_pending_update()
+    run("crm_standby", "--node", node, "--lifetime", "forever", "--update", value)
+
+
+def check_remaining_votes(known, target):
+    status = run("env", "LC_ALL=C", "corosync-quorumtool", "-s", "-p", capture=True)
+    quorum = re.search(r"^Quorum:[ \t]+(\d+)", status, re.MULTILINE)
+    # The parsable membership table labels nodes with no QDevice registration NR.
+    votes = {
+        name: int(count)
+        for count, name in re.findall(
+            r"^[ \t]*(?:\d+|0x[0-9a-f]+)[ \t]+(\d+)[ \t]+NR[ \t]+(\S+)(?:[ \t]+\(local\))?[ \t]*$",
+            status,
+            re.MULTILINE,
+        )
+    }
+    if len(known) != 3 or votes.keys() != known or not quorum:
+        raise ValueError("Expected vote information for all three Corosync members")
+    if sum(votes.values()) - votes[target] < int(quorum[1]):
+        raise ValueError("The remaining Corosync votes would lose quorum")
+
+
+def require_no_pending_update():
+    if STATE.exists() and read(STATE)["phase"] in PENDING:
+        raise ValueError(
+            "Resolve the outstanding deployment before operating this node"
+        )
+
+
+def forgejo_drbd():
+    resources = json.loads(
+        run("drbdsetup", "status", "--verbose", "--json", capture=True)
+    )
+    return [resource for resource in resources if resource["name"] == "forgejo"]
+
+
+def node_power(action, expected_boot, expected_cib, expected_system, known):
+    if action not in ("reboot", "poweroff"):
+        raise ValueError("Unknown node power action")
+    node = os.uname().nodename
+    if node not in known or BOOT_ID.read_text().strip() != expected_boot:
+        raise ValueError("The target node or boot ID changed")
+    require_no_pending_update()
+    if action == "reboot" and any(
+        path_at(path) != expected_system for path in (CURRENT, PROFILE)
+    ):
+        raise ValueError("The running system or boot profile changed before reboot")
+
+    pending = power_jobs()
+    if pending:
+        if pending == {f"{action}.target"}:
+            return
+        raise ValueError("A different power operation is already queued")
+    snapshot = cluster()
+    if snapshot["cib"] != expected_cib:
+        raise ValueError("CIB configuration changed before the power operation")
+    for name, state in check_members(snapshot, known).items():
+        check_member(state, standby="true" if name == node else "false")
+    if any(
+        item.get("active") == "true" and node in item["nodes"]
+        for item in snapshot["resources"]
+    ):
+        raise ValueError("Active resources remain on the target node")
+    if any(resource["role"] == "Primary" for resource in forgejo_drbd()):
+        raise ValueError("The target still holds the Forgejo DRBD Primary role")
+    check_remaining_votes(known, node)
+    run("systemctl", "--no-block", action)
 
 
 def unit(update_id, action):
@@ -346,6 +461,7 @@ def main():
             "cluster",
             "drbd",
             "standby",
+            "node-power",
             "start",
             "apply",
             "confirm",
@@ -367,16 +483,19 @@ def main():
         print(json.dumps(cluster()))
         return
     if action == "drbd" and not args:
-        print(
-            run("drbdsetup", "status", "forgejo", "--verbose", "--json", capture=True)
-        )
+        print(json.dumps(forgejo_drbd()))
         return
-    if action == "standby" and len(args) == 2:
-        node, value = args
+    if action in ("standby", "node-power"):
         known = {item["name"] for item in read(CURRENT / CONFIG)["nodes"]}
-        if node not in known or value not in ("on", "off"):
-            raise ValueError("Unknown cluster node or standby value")
-        run("crm_standby", "--node", node, "--lifetime", "forever", "--update", value)
+        ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with (ROOT / "lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if action == "standby" and len(args) == 2:
+                set_standby(*args, known)
+            elif action == "node-power" and len(args) == 4:
+                node_power(*args, known)
+            else:
+                raise ValueError("Invalid node operation arguments")
         return
     if not args or not re.fullmatch(r"[a-f0-9]{32}", args[0]):
         raise ValueError("Expected a 32-digit update ID")

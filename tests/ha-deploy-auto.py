@@ -2,6 +2,7 @@ import io
 import json
 import os
 import runpy
+import shlex
 import socket
 import tempfile
 import unittest
@@ -10,6 +11,7 @@ from pathlib import Path
 from unittest.mock import Mock, call, patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/ha-deploy.py"
+AGENT_SCRIPT = Path(__file__).resolve().parents[1] / "scripts/ha-deploy-agent.py"
 NODES = {"cubiea5e": "cubie", "rock3b": "rock", "ryzen": "ryzen"}
 REV = "a" * 40
 SOURCE = f"git+file:///repo?rev={REV}"
@@ -245,7 +247,10 @@ class AutoRollout(unittest.TestCase):
         self.cli.update(
             HOST_KEY_ALIASES={},
             sudo_agent_environment=Mock(
-                return_value={"HA_SUDO_AGENT_SOCK": "/test", "SSH_AUTH_SOCK": "/test"}
+                return_value={
+                    "HA_SUDO_AGENT_SOCK": "/sudo agent/socket",
+                    "SSH_AUTH_SOCK": "/test",
+                }
             ),
             execute=Mock(),
             ssh=Mock(side_effect=self.cli["Halt"]("authentication failed")),
@@ -257,7 +262,8 @@ class AutoRollout(unittest.TestCase):
         self.stage_candidate(node, REV, SOURCE)
         command = self.cli["execute"].call_args.args[0]
         self.assertIn(
-            "ForwardAgent=$HA_SUDO_AGENT_SOCK", command[command.index("--ssh-opts") + 1]
+            'ForwardAgent="/sudo agent/socket"',
+            shlex.split(command[command.index("--ssh-opts") + 1]),
         )
         self.assertEqual(command[command.index("--interactive-sudo") + 1], "false")
         self.assertEqual(
@@ -323,6 +329,263 @@ class AutoRollout(unittest.TestCase):
             self.cli["resume"](plan)
         self.cli["mutate"].assert_called_once()
         self.assertEqual(plan["phase"], "updating")
+
+
+class NodeOperations(unittest.TestCase):
+    run_cli = AutoRollout.run_cli
+
+    def setUp(self):
+        self.cli = runpy.run_path(os.environ.get("HA_DEPLOY_TEST_SCRIPT", SCRIPT))[
+            "main"
+        ].__globals__
+        self.target = "rock3b"
+        self.nodes = {
+            node: {
+                "name": node,
+                "online": "true",
+                "standby": "false",
+                "unclean": "false",
+            }
+            for node in NODES
+        }
+        self.info = {
+            node: {
+                "node": node,
+                "node_operations": True,
+                "boot_id": "before-reboot",
+                "current": f"/system/{node}",
+                "booted": f"/system/{node}",
+                "profile": f"/system/{node}",
+                "inventory": {"health": {}},
+                "update": None,
+            }
+            for node in NODES
+        }
+        self.service_node = self.target
+        self.peer_link_ok = True
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.state = directory / f"node-{self.target}.json"
+        self.cli.update(
+            HOME=directory,
+            observe=self.observe,
+            mutate=Mock(side_effect=self.mutate),
+            wait_for=self.wait_for,
+        )
+
+    def wait_for(self, description, check, _timeout):
+        result = check()
+        if not result:
+            raise self.cli["Halt"](description)
+        return result
+
+    def observe(self, node, action="inspect"):
+        if self.nodes[node]["online"] == "false":
+            raise self.cli["Unreachable"](node)
+        if action == "inspect":
+            return self.info[node]
+        if action == "cluster":
+            return {
+                "cib": "cib",
+                "quorum": True,
+                "maintenance": False,
+                "failures": False,
+                "nodes": list(self.nodes.values()),
+                "resources": [
+                    {
+                        "id": "forgejo-drbd",
+                        "active": "true",
+                        "nodes": [self.service_node],
+                    },
+                    {"id": "service", "active": "true", "nodes": [self.service_node]},
+                ],
+            }
+        self.assertEqual(action, "drbd")
+        if self.nodes[node]["standby"] == "true":
+            return []
+
+        def disk_state(name):
+            return "Diskless" if name == "ryzen" else "UpToDate"
+
+        return [
+            {
+                "name": "forgejo",
+                "devices": [{"disk-state": disk_state(node), "quorum": True}],
+                "connections": [
+                    {
+                        "name": peer,
+                        "connection-state": "Connected"
+                        if self.peer_link_ok
+                        else "Connecting",
+                        "peer_devices": [
+                            {
+                                "peer-disk-state": disk_state(peer),
+                                "replication-state": "Established",
+                            }
+                        ],
+                    }
+                    for peer in NODES.keys() - {node}
+                    if self.nodes[peer]["standby"] == "false"
+                ],
+            }
+        ]
+
+    def mutate(self, host, action, *args):
+        if action == "standby":
+            node, value = args
+            self.assertEqual(host, min(NODES) if value == "on" else node)
+            self.nodes[node]["standby"] = "true" if value == "on" else "false"
+            if value == "on":
+                self.service_node = "cubiea5e"
+            return
+        self.assertEqual((host, action), (self.target, "node-power"))
+        verb, boot_id, cib, system = args
+        self.assertEqual(
+            (boot_id, cib, system), ("before-reboot", "cib", "/system/rock3b")
+        )
+        if verb == "poweroff":
+            self.nodes[host]["online"] = "false"
+        else:
+            self.info[host]["boot_id"] = "after-reboot"
+        raise self.cli["Unreachable"](
+            "SSH closed before the power request was acknowledged"
+        )
+
+    def test_standby_then_reboot_with_ssh_disconnect(self):
+        self.assertIn("standby", self.run_cli("node", "standby", self.target))
+        self.assertTrue(self.state.is_file())
+        self.assertIn("online", self.run_cli("node", "reboot", self.target))
+        self.assertFalse(self.state.exists())
+        self.assertEqual(self.nodes[self.target]["standby"], "false")
+        self.assertEqual(self.info[self.target]["boot_id"], "after-reboot")
+
+    def test_shutdown_stays_in_standby_until_online(self):
+        self.assertIn("left Pacemaker", self.run_cli("node", "shutdown", self.target))
+        self.assertEqual(self.nodes[self.target]["standby"], "true")
+        self.assertTrue(self.state.is_file())
+        self.cli["mutate"].reset_mock()
+        self.run_cli("node", "shutdown", self.target)
+        self.cli["mutate"].assert_not_called()
+        self.nodes[self.target]["online"] = "true"
+        self.run_cli("node", "online", self.target)
+        self.assertEqual(self.nodes[self.target]["standby"], "false")
+        self.assertFalse(self.state.exists())
+
+    def test_power_is_refused_if_surviving_drbd_peers_are_disconnected(self):
+        def lose_link(*args):
+            self.mutate(*args)
+            self.peer_link_ok = False
+
+        self.cli["mutate"].side_effect = lose_link
+        with self.assertRaisesRegex(self.cli["Halt"], "remaining DRBD peers"):
+            self.run_cli("node", "shutdown", self.target)
+        self.cli["mutate"].assert_called_once_with(
+            min(NODES), "standby", self.target, "on"
+        )
+        self.assertNotIn("power", json.loads(self.state.read_text()))
+
+    def test_pending_deployment_blocks_standby(self):
+        self.info["ryzen"]["update"] = {"id": "another-update", "phase": "applying"}
+        with self.assertRaisesRegex(
+            self.cli["Halt"], "outstanding deployment another-update"
+        ):
+            self.run_cli("node", "standby", self.target)
+        self.cli["mutate"].assert_not_called()
+        self.assertFalse(self.state.exists())
+
+    def test_retry_after_reboot_does_not_send_second_reboot(self):
+        self.run_cli("node", "standby", self.target)
+        plan = json.loads(self.state.read_text())
+        self.state.write_text(json.dumps({**plan, "power": "reboot"}))
+        self.info[self.target]["boot_id"] = "after-reboot"
+        self.cli["mutate"].reset_mock()
+        self.run_cli("node", "reboot", self.target)
+        self.cli["mutate"].assert_called_once_with(
+            self.target, "standby", self.target, "off"
+        )
+
+
+class AgentPower(unittest.TestCase):
+    def setUp(self):
+        self.agent = runpy.run_path(
+            os.environ.get("HA_DEPLOY_TEST_AGENT", AGENT_SCRIPT)
+        )["main"].__globals__
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        boot_id = root / "boot_id"
+        boot_id.write_text("old-boot\n")
+        self.snapshot = {
+            "cib": "cib",
+            "quorum": True,
+            "maintenance": False,
+            "failures": False,
+            "nodes": [
+                {
+                    "name": node,
+                    "online": "true",
+                    "unclean": "false",
+                    "standby": "true" if node == "rock3b" else "false",
+                }
+                for node in NODES
+            ],
+            "resources": [],
+        }
+        self.votes = (
+            "Quorum:           2\n"
+            "Nodeid      Votes    Qdevice Name\n"
+            "     1          1         NR rock3b (local)\n"
+            "     2          1         NR cubiea5e\n"
+            "     3          1         NR ryzen\n"
+        )
+        self.agent.update(
+            BOOT_ID=boot_id,
+            STATE=root / "update.json",
+            cluster=Mock(return_value=self.snapshot),
+            forgejo_drbd=Mock(return_value=[]),
+            path_at=Mock(return_value="/system"),
+            power_jobs=Mock(return_value=set()),
+            run=Mock(
+                side_effect=lambda *_args, **kwargs: (
+                    self.votes if kwargs.get("capture") else None
+                )
+            ),
+        )
+
+    def power(self, action):
+        with patch("os.uname", return_value=Mock(nodename="rock3b")):
+            self.agent["node_power"](action, "old-boot", "cib", "/system", set(NODES))
+
+    def test_power_checks_remaining_votes_and_executes_systemctl(self):
+        self.power("poweroff")
+        self.agent["run"].assert_has_calls(
+            [
+                call(
+                    "env", "LC_ALL=C", "corosync-quorumtool", "-s", "-p", capture=True
+                ),
+                call("systemctl", "--no-block", "poweroff"),
+            ]
+        )
+
+    def test_agent_rejects_inadequate_remaining_votes(self):
+        self.votes = self.votes.replace("     2          1", "     2          0")
+        with self.assertRaisesRegex(ValueError, "would lose quorum"):
+            self.power("reboot")
+        self.agent["run"].assert_called_once()
+
+    def test_agent_refuses_power_while_a_resource_remains_active(self):
+        self.snapshot["resources"].append({"active": "true", "nodes": ["rock3b"]})
+        with self.assertRaisesRegex(ValueError, "Active resources remain"):
+            self.power("reboot")
+        self.agent["run"].assert_not_called()
+
+    def test_agent_refuses_power_while_target_is_a_drbd_primary(self):
+        self.agent["forgejo_drbd"].return_value = [{"role": "Primary"}]
+        with self.assertRaisesRegex(ValueError, "holds the Forgejo DRBD Primary role"):
+            self.power("poweroff")
+        self.agent["run"].assert_not_called()
+
+    def test_agent_refuses_standby_if_another_node_is_already_in_standby(self):
+        with self.assertRaisesRegex(ValueError, "rock3b is unavailable"):
+            self.agent["set_standby"]("ryzen", "on", set(NODES))
+        self.agent["run"].assert_not_called()
 
 
 if __name__ == "__main__":
