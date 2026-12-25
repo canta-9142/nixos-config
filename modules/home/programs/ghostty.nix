@@ -24,7 +24,7 @@
       font-size = 12;
       theme = "Everforest Dark Hard";
       cursor-style = "bar";
-      background-opacity = 0.7;
+      background-opacity = 0.75;
       background-opacity-cells = true;
       gtk-custom-css = "${config.xdg.configHome}/ghostty/transparent.css";
       window-decoration = false;
