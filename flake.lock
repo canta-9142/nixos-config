@@ -84,7 +84,7 @@
         "rev": "0708f5aebb7de7751ac1b4af184a103d086bf3d0",
         "revCount": 462,
         "type": "tarball",
-        "url": "https://api.flakehub.com/f/pinned/DeterminateSystems/determinate/3.26.0/01a2a4c9-e20e-70a0-b12e-fbe202d3d841/source.tar.gz?rev=0708f5aebb7de7751ac1b4af184a103d086bf3d0&revCount=462"
+        "url": "https://api.flakehub.com/f/pinned/DeterminateSystems/determinate/3.26.0/01a2a4c9-e20e-70a0-b12e-fbe202d3d841/source.tar.gz"
       },
       "original": {
         "type": "tarball",
