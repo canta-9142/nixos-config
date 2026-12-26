@@ -6,8 +6,8 @@
 
     kernelPatches = [
       {
-        name = "iwlwifi-ax210-6ghz-diagnostic";
-        patch = ./iwlwifi-ax210-6ghz-diagnostic.patch;
+        name = "iwlwifi-ax210-6ghz-uhb-override";
+        patch = ./iwlwifi-ax210-6ghz-uhb-override.patch;
       }
     ];
 
