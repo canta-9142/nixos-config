@@ -239,6 +239,22 @@ def save(plan):
     write_state(HOME / f"{plan['id']}.json", plan)
 
 
+def retry_ssh(operation, *args, **kwargs):
+    """Retry reads or resume from a checkpoint, never replay a mutation directly."""
+    delays = (5, 10, 20)
+    for attempt, delay in enumerate(delays, 1):
+        try:
+            return operation(*args, **kwargs)
+        except Unreachable as error:
+            print(
+                f"{error}. Retrying in {delay}s ({attempt}/{len(delays)})",
+                file=sys.stderr,
+                flush=True,
+            )
+            time.sleep(delay)
+    return operation(*args, **kwargs)
+
+
 def wait_for(description, check, timeout, interval=4):
     deadline = time.monotonic() + timeout
     detail = "condition not met"
@@ -453,13 +469,13 @@ def stage_candidate(node, revision, source):
         f"{source}#{node}-stage",
     ]
     if (env := sudo_agent_environment()) is not None:
-        ssh(node, "sudo", "-k", "--", "true", privileged=True)
+        retry_ssh(ssh, node, "sudo", "-k", "--", "true", privileged=True)
         options = [*ssh_options(node), *agent_forwarding(env), "-T"]
         command += ["--ssh-opts", shlex.join(options), "--interactive-sudo", "false"]
         execute(command, env=env)
     else:
         execute(command)
-    info = observe(node)
+    info = retry_ssh(observe, node)
     staged = info["stage"]
     if not staged or staged["revision"] != revision:
         raise Halt("Staged revision differs from the requested revision")
@@ -529,11 +545,11 @@ def apply(plan, allow_reboot, review_reason):
         raise Halt("This plan requires explicit --allow-reboot")
     if plan["phase"] != "planned":
         raise Halt("This plan has already started. Use resume")
-    preflight(plan)
+    retry_ssh(preflight, plan)
     # Persist intent before the SSH request so a lost acknowledgement can be reconciled.
     plan.update(phase="draining", allow_reboot=allow_reboot)
     save(plan)
-    resume(plan)
+    retry_ssh(resume, plan)
 
 
 def resume(plan):
@@ -574,11 +590,14 @@ def resume(plan):
                 )
             except Unreachable:
                 # Activation can cut the management link before SSH acknowledges start.
-                wait_for(
-                    "Waiting for the node to acknowledge the update",
-                    lambda: status_of(observe(node), plan),
+                info = wait_for(
+                    "Waiting for SSH after starting the update",
+                    lambda: observe(node),
                     300,
                 )
+                if not status_of(info, plan):
+                    # The request may never have arrived. Recheck evacuation on retry.
+                    raise
         plan["phase"] = "updating"
         save(plan)
     if plan["phase"] == "updating":
@@ -1028,14 +1047,14 @@ def rollout_status(info, candidate, revision):
 def auto(revision, preview, allow_reboot):
     rev, source = revision_source(revision)
     candidates = candidate_systems(source)
-    snapshot = observe(next(iter(NODES)), "cluster")
+    snapshot = retry_ssh(observe, next(iter(NODES)), "cluster")
     require_cluster(snapshot, healthy_peers=True)
     order = rollout_order(NODES, snapshot)
     plans = {}
     statuses = {}
     print(f"Rollout revision: {rev}", flush=True)
     for node in order:
-        info = observe(node)
+        info = retry_ssh(observe, node)
         update = info["update"]
         if update and update["phase"] not in ("committed", "rolled-back"):
             raise Halt(f"{node}: resolve outstanding update {update['id']}")
@@ -1078,10 +1097,10 @@ def auto(revision, preview, allow_reboot):
         raise Halt(f"Rollout approval required before standby: {', '.join(blocked)}")
     # Check every plan before the first standby; apply rechecks each target.
     for plan in plans.values():
-        preflight(plan)
+        retry_ssh(preflight, plan)
         save(plan)
     while plans:
-        snapshot = observe(next(iter(NODES)), "cluster")
+        snapshot = retry_ssh(observe, next(iter(NODES)), "cluster")
         require_cluster(snapshot, healthy_peers=True)
         node = rollout_order(plans, snapshot)[0]
         plan = plans.pop(node)
@@ -1178,7 +1197,7 @@ def deploy(args):
             elif args.deploy_action == "recover":
                 mutate(plan["node"], "recover", plan["id"])
             else:
-                resume(plan)
+                retry_ssh(resume, plan)
 
 
 def main(resources):

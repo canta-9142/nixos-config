@@ -23,6 +23,7 @@ class AutoRollout(unittest.TestCase):
             "main"
         ].__globals__
         self.stage_candidate = self.cli["stage_candidate"]
+        self.apply = self.cli["apply"]
         self.candidates = {node: f"/candidate/{node}" for node in NODES}
         self.snapshot = {
             "quorum": True,
@@ -135,6 +136,68 @@ class AutoRollout(unittest.TestCase):
         ):
             self.run_auto()
         self.cli["apply"].assert_called_once()
+
+    def test_lost_confirm_reply_resumes_same_update_and_rolls_out_next_nodes(self):
+        members = {member["name"]: member for member in self.snapshot["nodes"]}
+        confirmed = []
+
+        def mutate(node, action, *args):
+            if action == "standby":
+                target, value = args
+                members[target]["standby"] = "true" if value == "on" else "false"
+            elif action == "start":
+                self.info[node]["update"] = {
+                    "id": args[0],
+                    "phase": "awaiting-confirmation",
+                }
+            else:
+                self.assertEqual(action, "confirm")
+                update = self.info[node]["update"]
+                self.assertEqual(update["id"], args[0])
+                update["phase"] = "committed"
+                confirmed.append(node)
+                if len(confirmed) == 1:
+                    raise self.cli["Unreachable"]("lost confirm reply")
+
+        self.cli.update(
+            apply=self.apply,
+            mutate=mutate,
+            drbd=Mock(return_value=True),
+            drain_confirmed=Mock(return_value=True),
+        )
+        with patch("time.sleep") as sleep:
+            self.run_auto()
+        sleep.assert_called_once_with(5)
+        self.assertEqual(confirmed, ["cubiea5e", "ryzen", "rock3b"])
+
+    def test_persistent_disconnect_stops_after_three_retries_with_resume_id(self):
+        self.cli.update(
+            apply=self.apply,
+            mutate=Mock(side_effect=self.cli["Unreachable"]("SSH unavailable")),
+        )
+        with patch("time.sleep") as sleep, self.assertRaises(self.cli["Halt"]) as error:
+            self.run_auto()
+        self.assertEqual(sleep.call_args_list, [call(5), call(10), call(20)])
+        self.assertEqual(self.cli["mutate"].call_count, 4)
+        plan = self.cli["save"].call_args.args[0]
+        self.assertEqual(plan["phase"], "draining")
+        self.assertIn(f"ha-ctl deploy resume {plan['id']}", str(error.exception))
+
+    def test_resume_rechecks_cluster_after_disconnect(self):
+        node = "cubiea5e"
+        plan = self.cli["build_plan"](node, self.stage(node, REV, SOURCE), self.snapshot)
+        plan["phase"] = "draining"
+        self.snapshot["quorum"] = False
+        self.cli["observe"].side_effect = [
+            self.cli["Unreachable"]("SSH unavailable"),
+            self.snapshot,
+        ]
+        with tempfile.TemporaryDirectory() as directory, patch("time.sleep") as sleep:
+            self.cli["HOME"] = Path(directory)
+            (Path(directory) / f"{plan['id']}.json").write_text(json.dumps(plan))
+            with self.assertRaisesRegex(self.cli["Halt"], "quorum"):
+                self.run_cli("deploy", "resume", plan["id"])
+        sleep.assert_called_once_with(5)
 
     def run_cli(self, *args):
         environment = {
@@ -336,6 +399,25 @@ class AutoRollout(unittest.TestCase):
             self.cli["resume"](plan)
         self.cli["mutate"].assert_called_once()
         self.assertEqual(plan["phase"], "updating")
+
+    def test_start_request_lost_before_delivery_rechecks_evacuation(self):
+        node = "cubiea5e"
+        plan = self.cli["build_plan"](node, self.stage(node, REV, SOURCE), self.snapshot)
+        self.cli.update(
+            drain_confirmed=Mock(return_value=True),
+            mutate=Mock(side_effect=[None, self.cli["Unreachable"]("lost start"), None]),
+            finish_live=Mock(side_effect=self.cli["Halt"]("trial reached")),
+        )
+        with patch("time.sleep") as sleep, self.assertRaisesRegex(
+            self.cli["Halt"], "trial reached"
+        ):
+            self.apply(plan, False, None)
+        sleep.assert_called_once_with(5)
+        standby, first, retry = self.cli["mutate"].call_args_list
+        self.assertEqual(standby, call(min(NODES), "standby", node, "on"))
+        self.assertEqual(first.args[:3], (node, "start", plan["id"]))
+        self.assertEqual(retry, first)
+        self.assertEqual(self.cli["drain_confirmed"].call_count, 3)
 
 
 class NodeOperations(unittest.TestCase):
