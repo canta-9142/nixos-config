@@ -35,14 +35,6 @@ let
       done
     '';
   };
-  vipInterfaces = lib.concatMapStrings (node: ''
-    <instance_attributes id="blog-vip-${node.name}">
-      <rule id="blog-vip-rule-${node.name}" score="INFINITY">
-        <expression id="blog-vip-node-${node.name}" attribute="#uname" operation="eq" value="${node.name}"/>
-      </rule>
-      <nvpair id="blog-vip-nic-${node.name}" name="nic" value="${ha.probe.interfaces.${node.name}}"/>
-    </instance_attributes>
-  '') originNodes;
 in
 {
   options.homelab.ha.blog = {
@@ -72,41 +64,21 @@ in
           }
         ];
 
-        environment.etc."pacemaker/blog.xml".text = ''
-          <configuration>
-            <resources>
-              <group id="blog-origin">
-                <meta_attributes id="blog-origin-meta">
-                  <nvpair id="blog-origin-target" name="target-role" value="Stopped"/>
-                  <nvpair id="blog-origin-stickiness" name="resource-stickiness" value="200"/>
-                </meta_attributes>
-                <primitive id="blog-origin-health" class="systemd" type="floating-gate-ha-health">
-                  <meta_attributes id="blog-health-meta">
-                    <nvpair id="blog-health-migration-threshold" name="migration-threshold" value="1"/>
-                    <nvpair id="blog-health-failure-timeout" name="failure-timeout" value="60s"/>
-                  </meta_attributes>
-                  <operations>
-                    <op id="blog-health-monitor" name="monitor" interval="5s" timeout="10s"/>
-                  </operations>
-                </primitive>
-                <primitive id="blog-vip" class="ocf" provider="heartbeat" type="IPaddr2">
-                  <instance_attributes id="blog-vip-address">
-                    <nvpair id="blog-ip" name="ip" value="${cfg.vip}"/>
-                    <nvpair id="blog-netmask" name="cidr_netmask" value="24"/>
-                  </instance_attributes>
-                  ${vipInterfaces}
-                  <operations>
-                    <op id="blog-vip-monitor" name="monitor" interval="5s" timeout="10s"/>
-                  </operations>
-                </primitive>
-              </group>
-            </resources>
-            <constraints>
-              <rsc_location id="blog-prefer-ryzen" rsc="blog-origin" node="ryzen" score="100"/>
-              <rsc_location id="blog-exclude-rock" rsc="blog-origin" node="rock3b" score="-INFINITY"/>
-            </constraints>
-          </configuration>
-        '';
+        environment.etc."pacemaker/blog.xml".text = import ./origin-xml.nix {
+          inherit lib originNodes;
+          inherit (cfg) vip;
+          name = "blog";
+          healthUnit = "floating-gate-ha-health";
+          interfaces = ha.probe.interfaces;
+          preferred = {
+            idSuffix = "prefer-ryzen";
+            node = "ryzen";
+          };
+          excluded = {
+            idSuffix = "exclude-rock";
+            node = "rock3b";
+          };
+        };
       }
       (lib.mkIf isOrigin {
         networking.firewall.extraInputRules = ''

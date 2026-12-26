@@ -36,16 +36,6 @@ let
       done
     '';
   };
-  vipInterfaces = lib.concatMapStrings (node: ''
-    <instance_attributes id="nix-cache-vip-${node.name}">
-      <rule id="nix-cache-vip-rule-${node.name}" score="INFINITY">
-        <expression id="nix-cache-vip-node-${node.name}" attribute="#uname" operation="eq" value="${node.name}"/>
-      </rule>
-      <nvpair id="nix-cache-vip-nic-${node.name}" name="nic" value="${
-        ha.probe.interfaces.${node.name}
-      }"/>
-    </instance_attributes>
-  '') originNodes;
 in
 {
   options.homelab.ha.nixCache = {
@@ -79,41 +69,21 @@ in
           }
         ];
 
-        environment.etc."pacemaker/nix-cache.xml".text = ''
-          <configuration>
-            <resources>
-              <group id="nix-cache-origin">
-                <meta_attributes id="nix-cache-origin-meta">
-                  <nvpair id="nix-cache-origin-target" name="target-role" value="Stopped"/>
-                  <nvpair id="nix-cache-origin-stickiness" name="resource-stickiness" value="200"/>
-                </meta_attributes>
-                <primitive id="nix-cache-origin-health" class="systemd" type="nix-cache-ha-health">
-                  <meta_attributes id="nix-cache-health-meta">
-                    <nvpair id="nix-cache-health-migration-threshold" name="migration-threshold" value="1"/>
-                    <nvpair id="nix-cache-health-failure-timeout" name="failure-timeout" value="60s"/>
-                  </meta_attributes>
-                  <operations>
-                    <op id="nix-cache-health-monitor" name="monitor" interval="5s" timeout="10s"/>
-                  </operations>
-                </primitive>
-                <primitive id="nix-cache-vip" class="ocf" provider="heartbeat" type="IPaddr2">
-                  <instance_attributes id="nix-cache-vip-address">
-                    <nvpair id="nix-cache-ip" name="ip" value="${cfg.vip}"/>
-                    <nvpair id="nix-cache-netmask" name="cidr_netmask" value="24"/>
-                  </instance_attributes>
-                  ${vipInterfaces}
-                  <operations>
-                    <op id="nix-cache-vip-monitor" name="monitor" interval="5s" timeout="10s"/>
-                  </operations>
-                </primitive>
-              </group>
-            </resources>
-            <constraints>
-              <rsc_location id="nix-cache-prefer-ryzen" rsc="nix-cache-origin" node="ryzen" score="100"/>
-              <rsc_location id="nix-cache-exclude-rock" rsc="nix-cache-origin" node="rock3b" score="-INFINITY"/>
-            </constraints>
-          </configuration>
-        '';
+        environment.etc."pacemaker/nix-cache.xml".text = import ./origin-xml.nix {
+          inherit lib originNodes;
+          inherit (cfg) vip;
+          name = "nix-cache";
+          healthUnit = "nix-cache-ha-health";
+          interfaces = ha.probe.interfaces;
+          preferred = {
+            idSuffix = "prefer-ryzen";
+            node = "ryzen";
+          };
+          excluded = {
+            idSuffix = "exclude-rock";
+            node = "rock3b";
+          };
+        };
       }
       (lib.mkIf isOrigin {
         services.caddy.virtualHosts."http://:${port}".listenAddresses = lib.mkForce [ "0.0.0.0" ];

@@ -36,14 +36,6 @@ let
       done
     '';
   };
-  vipInterfaces = lib.concatMapStrings (node: ''
-    <instance_attributes id="grafana-vip-${node.name}">
-      <rule id="grafana-vip-rule-${node.name}" score="INFINITY">
-        <expression id="grafana-vip-node-${node.name}" attribute="#uname" operation="eq" value="${node.name}"/>
-      </rule>
-      <nvpair id="grafana-vip-nic-${node.name}" name="nic" value="${ha.probe.interfaces.${node.name}}"/>
-    </instance_attributes>
-  '') originNodes;
 in
 {
   options.homelab.ha.grafana = {
@@ -80,41 +72,21 @@ in
           }
         ];
 
-        environment.etc."pacemaker/grafana.xml".text = ''
-          <configuration>
-            <resources>
-              <group id="grafana-origin">
-                <meta_attributes id="grafana-origin-meta">
-                  <nvpair id="grafana-origin-target" name="target-role" value="Stopped"/>
-                  <nvpair id="grafana-origin-stickiness" name="resource-stickiness" value="200"/>
-                </meta_attributes>
-                <primitive id="grafana-origin-health" class="systemd" type="grafana-ha-health">
-                  <meta_attributes id="grafana-health-meta">
-                    <nvpair id="grafana-health-migration-threshold" name="migration-threshold" value="1"/>
-                    <nvpair id="grafana-health-failure-timeout" name="failure-timeout" value="60s"/>
-                  </meta_attributes>
-                  <operations>
-                    <op id="grafana-health-monitor" name="monitor" interval="5s" timeout="10s"/>
-                  </operations>
-                </primitive>
-                <primitive id="grafana-vip" class="ocf" provider="heartbeat" type="IPaddr2">
-                  <instance_attributes id="grafana-vip-address">
-                    <nvpair id="grafana-ip" name="ip" value="${cfg.vip}"/>
-                    <nvpair id="grafana-netmask" name="cidr_netmask" value="24"/>
-                  </instance_attributes>
-                  ${vipInterfaces}
-                  <operations>
-                    <op id="grafana-vip-monitor" name="monitor" interval="5s" timeout="10s"/>
-                  </operations>
-                </primitive>
-              </group>
-            </resources>
-            <constraints>
-              <rsc_location id="grafana-prefer-rock" rsc="grafana-origin" node="rock3b" score="100"/>
-              <rsc_location id="grafana-exclude-cubie" rsc="grafana-origin" node="cubiea5e" score="-INFINITY"/>
-            </constraints>
-          </configuration>
-        '';
+        environment.etc."pacemaker/grafana.xml".text = import ./origin-xml.nix {
+          inherit lib originNodes;
+          inherit (cfg) vip;
+          name = "grafana";
+          healthUnit = "grafana-ha-health";
+          interfaces = ha.probe.interfaces;
+          preferred = {
+            idSuffix = "prefer-rock";
+            node = "rock3b";
+          };
+          excluded = {
+            idSuffix = "exclude-cubie";
+            node = "cubiea5e";
+          };
+        };
       }
       (lib.mkIf isOrigin {
         services.grafana.settings.server.http_addr = "0.0.0.0";
