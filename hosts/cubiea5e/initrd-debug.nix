@@ -15,7 +15,6 @@
     ];
     # Both onboard Ethernet controllers must work before the NVMe root is mounted.
     kernelModules = [
-      "motorcomm" # Earlier PHY diagnostic; this board currently uses Generic PHY.
       "dwmac-sun8i"
       "dwmac-sun55i"
     ];

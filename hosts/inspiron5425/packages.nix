@@ -73,7 +73,7 @@
     inputs.look.packages.${pkgs.stdenv.hostPlatform.system}.default
     inputs.ghgrab.packages.${pkgs.stdenv.hostPlatform.system}.default
     inputs.line-linux.packages.${pkgs.stdenv.hostPlatform.system}.default
-    gitwand
+    inputs.gitwand.packages.${pkgs.stdenv.hostPlatform.system}.default
   ];
 
   services.flatpak = {

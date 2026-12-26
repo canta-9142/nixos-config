@@ -17,10 +17,7 @@ in
             package:
             if (package.pname or "") == "aic8800-sdio" && lib.versionAtLeast kernelVersion "7.3" then
               package.overrideAttrs (old: {
-                patches =
-                  old.patches
-                  ++ [ ./patches/aic8800-kernel-7.3.patch ]
-                  ++ lib.optional (lib.versionAtLeast kernelVersion "7.4") ./patches/aic8800-kernel-7.4.patch;
+                patches = old.patches ++ [ ./patches/aic8800-kernel-7.3.patch ];
                 # The upstream install phase copies the .ko files directly.
                 # Generate the certificates Nixpkgs expects after fixup strips them.
                 postFixup = (old.postFixup or "") + ''

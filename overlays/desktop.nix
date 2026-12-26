@@ -4,16 +4,6 @@
   inputs.nix-meltype.overlays.default
 
   (final: prev: {
-    # GitWand-Nix still uses the deprecated appimageTools.extractType2 alias.
-    gitwand = inputs.gitwand.packages.${final.stdenv.hostPlatform.system}.default.override {
-      appimageTools = final.appimageTools // {
-        extractType2 = final.appimageTools.extract;
-      };
-    };
-
-    # sops-nix still uses buildGo125Module which was removed in nixpkgs.
-    buildGo125Module = final.buildGoModule;
-
     # MediaPipe opens background models with O_RDWR, which fails in the Nix store.
     # https://github.com/NixOS/nixpkgs/issues/543857
     discord = prev.discord.override {
