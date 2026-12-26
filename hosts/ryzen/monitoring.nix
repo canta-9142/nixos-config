@@ -1,4 +1,7 @@
 { config, inputs, ... }:
+let
+  addresses = import ../../lib/ha-deploy-nodes.nix;
+in
 {
   imports = [
     ../../modules/system/server/grafana-nodes.nix
@@ -15,7 +18,7 @@
   };
 
   networking.firewall.extraInputRules = ''
-    iifname "enp39s0" ip saddr 192.168.11.101 ip daddr 192.168.11.201 tcp dport ${toString config.services.prometheus.exporters.node.port} accept
-    iifname "enp39s0" ip saddr 192.168.11.101 ip daddr 192.168.11.201 tcp dport ${toString config.services.nix-exporter.port} accept
+    iifname "enp39s0" ip saddr ${addresses.rock3b} ip daddr ${addresses.ryzen} tcp dport ${toString config.services.prometheus.exporters.node.port} accept
+    iifname "enp39s0" ip saddr ${addresses.rock3b} ip daddr ${addresses.ryzen} tcp dport ${toString config.services.nix-exporter.port} accept
   '';
 }

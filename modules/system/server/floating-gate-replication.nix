@@ -5,6 +5,7 @@
   ...
 }:
 let
+  addresses = import ../../../lib/ha-deploy-nodes.nix;
   cfg = config.services.floating-gate-replication;
   root = "/srv/www/floating-gate";
   sourceUser = "floating-gate-export";
@@ -94,7 +95,7 @@ in
     pull.enable = lib.mkEnableOption "periodic pull of the current blog release";
     sourceAddress = lib.mkOption {
       type = lib.types.str;
-      default = "192.168.11.201";
+      default = addresses.ryzen;
       description = "LAN address of the blog release source.";
     };
   };

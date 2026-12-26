@@ -6,6 +6,7 @@
   ...
 }:
 let
+  addresses = import ../../../lib/ha-deploy-nodes.nix;
   prometheus = config.services.prometheus;
   datasourceUid = "prometheus";
   scrapeInterval = "30s";
@@ -53,9 +54,7 @@ in
               labels.instance = name;
             })
             {
-              rock3b = "192.168.11.101";
-              ryzen = "192.168.11.201";
-              cubiea5e = "192.168.11.103";
+              inherit (addresses) rock3b ryzen cubiea5e;
             };
       }
     ];

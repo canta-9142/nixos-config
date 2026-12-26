@@ -5,12 +5,13 @@
   ...
 }:
 let
+  addresses = import ../../../lib/ha-deploy-nodes.nix;
   cfg = config.services.nix-cache-replication;
   script = ../../../scripts/nix-cache-gc.py;
   exportDir = "/srv/nix-cache-export";
   mirrorDir = "/srv/nix-cache-mirror";
-  source = "192.168.11.201";
-  mirror = "192.168.11.103";
+  source = addresses.ryzen;
+  mirror = addresses.cubiea5e;
   port = "1873";
   cacheKey = lib.trim (builtins.readFile ../nix/cache.pub);
 

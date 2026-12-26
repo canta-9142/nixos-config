@@ -5,10 +5,9 @@
   ...
 }:
 let
+  addresses = import ../../../lib/ha-deploy-nodes.nix;
   isRyzen = config.networking.hostName == "ryzen";
-  rockAddress = "192.168.11.101";
-  ryzenAddress = "192.168.11.201";
-  metricsAddress = if isRyzen then "127.0.0.1" else ryzenAddress;
+  metricsAddress = if isRyzen then "127.0.0.1" else addresses.ryzen;
   otlpPort = "4318";
   retentionDays = 7;
   traceRetention = "${toString (retentionDays * 24)}h";
@@ -82,7 +81,7 @@ in
       package = lib.mkIf isRyzen pkgs.opentelemetry-collector-contrib;
       settings = {
         receivers.otlp.protocols.http.endpoint = "${
-          if isRyzen then "127.0.0.1" else rockAddress
+          if isRyzen then "127.0.0.1" else addresses.rock3b
         }:${otlpPort}";
         exporters = {
           otlp_grpc = {
@@ -95,7 +94,7 @@ in
         }
         // lib.optionalAttrs isRyzen {
           "otlp_http/rock3b" = {
-            endpoint = "http://${rockAddress}:${otlpPort}";
+            endpoint = "http://${addresses.rock3b}:${otlpPort}";
             sending_queue = {
               storage = "file_storage";
               queue_size = 4096;
@@ -203,6 +202,6 @@ in
   };
 
   networking.firewall.extraInputRules = lib.mkIf (!isRyzen) ''
-    ip saddr ${ryzenAddress} ip daddr ${rockAddress} tcp dport ${otlpPort} accept
+    ip saddr ${addresses.ryzen} ip daddr ${addresses.rock3b} tcp dport ${otlpPort} accept
   '';
 }

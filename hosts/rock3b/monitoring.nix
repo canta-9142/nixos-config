@@ -3,6 +3,9 @@
   lib,
   ...
 }:
+let
+  addresses = import ../../lib/ha-deploy-nodes.nix;
+in
 {
   imports = [
     ../../modules/system/server/node-exporter.nix
@@ -13,6 +16,6 @@
   services.prometheus.exporters.node.listenAddress =
     lib.mkIf config.homelab.ha.threeVotingMembers "0.0.0.0";
   networking.firewall.extraInputRules = lib.mkIf config.homelab.ha.threeVotingMembers ''
-    iifname "end0" ip saddr 192.168.11.201 ip daddr 192.168.11.101 tcp dport ${toString config.services.prometheus.exporters.node.port} accept
+    iifname "end0" ip saddr ${addresses.ryzen} ip daddr ${addresses.rock3b} tcp dport ${toString config.services.prometheus.exporters.node.port} accept
   '';
 }

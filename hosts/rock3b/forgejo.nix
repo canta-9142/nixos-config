@@ -5,6 +5,7 @@
   ...
 }:
 let
+  addresses = import ../../lib/ha-deploy-nodes.nix;
   grafana = config.services.grafana.settings.server;
   readyFile = "/srv/forgejo/.migration-ready";
   ha = config.homelab.ha.forgejo.enable;
@@ -40,8 +41,8 @@ in
   imports = [ ../../modules/system/server/forgejo.nix ];
 
   networking.firewall.extraInputRules = ''
-    ip saddr 192.168.11.201 ip daddr 192.168.11.101 tcp dport 3000 accept
-    ip saddr 192.168.11.0/24 ip daddr 192.168.11.101 tcp dport 2222 accept
+    ip saddr ${addresses.ryzen} ip daddr ${addresses.rock3b} tcp dport 3000 accept
+    ip saddr 192.168.11.0/24 ip daddr ${addresses.rock3b} tcp dport 2222 accept
     ip saddr 100.96.0.0/12 ip daddr 100.96.0.4 tcp dport 2222 accept
   '';
 
