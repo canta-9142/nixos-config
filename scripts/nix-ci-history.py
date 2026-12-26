@@ -33,8 +33,8 @@ DERIVATION_PHASES = {
 PHASES = (
     "nix flake update",
     "Build kernels",
-    "nix flake check",
     "nix build",
+    "nix flake check",
     "Publish signed closures",
     "nix store verify",
 )

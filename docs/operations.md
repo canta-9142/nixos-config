@@ -89,11 +89,11 @@ Ryzen では [監視の手順](monitoring.md#nix-ci-のビルドを確認する)
 rock3b と cubiea5e のディスクイメージは、初回セットアップや復旧時にこのページのビルドコマンドで生成する。
 公開鍵は `modules/system/nix/cache.pub`。既存の laptop・server の鍵が同じことを確認して統合した。
 
-- main への push は、カーネルの先行ビルド → `nix flake check` → 全対象ビルド → 署名公開 → 公開キャッシュの署名検証の順で実行する。
-- JST 03:00 / 15:00 または手動の `update_lock` では、lock 更新 → カーネルの先行ビルド → `nix flake check` → 全対象ビルド → 署名公開・検証 → lock の push の順で実行する。
+- main への push は、カーネルの先行ビルド → 全対象ビルド → `nix flake check` → 署名公開 → 公開キャッシュの署名検証の順で実行する。
+- JST 03:00 / 15:00 または手動の `update_lock` では、lock 更新 → カーネルの先行ビルド → 全対象ビルド → `nix flake check` → 署名公開・検証 → lock の push の順で実行する。
 - main が進んだ場合は、新しい main を元に最大3回やり直す。未検証の lock は push しない。
 
-カーネルは両方のジョブで `--max-jobs 1 --cores 15` で先にビルドする。続く `nix flake check`、全対象の `nix build`、`nix print-dev-env` は `--max-jobs 4 --cores 4` で実行する。
+カーネルは両方のジョブで `--max-jobs 1 --cores 15` で先にビルドする。続く全対象の `nix build`、`nix print-dev-env`、`nix flake check` は `--max-jobs 2 --cores 4` で実行し、実ビルド前に derivation 解決プロセスを終了させて評価ヒープを解放する。
 
 runner は既存の `ryzen-nix-build` を継続利用する。登録ファイルと作業領域も維持する。
 ワークフローは checkout 内の更新スクリプトを使うので、旧インストール済み updater に依存しない。

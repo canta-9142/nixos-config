@@ -10,23 +10,20 @@ source "$(dirname "${BASH_SOURCE[0]}")/verify-nix-cache.sh"
 test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
 mapfile -t targets < scripts/nix-cache-targets
 build_roots_dir=$(mktemp -d "$RUNNER_TEMP/nix-cache.XXXXXX")
-trap 'find "$build_roots_dir" -maxdepth 1 -type l -delete; rmdir -- "$build_roots_dir"' EXIT
+trap 'find "$build_roots_dir" -maxdepth 1 \( -type l -o -type f \) -delete; rmdir -- "$build_roots_dir"' EXIT
 
 build_cache_kernels "$build_roots_dir/kernel" "${targets[@]}"
-ci_trace nix 'nix flake check' nix flake check --accept-flake-config --no-update-lock-file \
-  --max-jobs 6 --cores 4
-ci_trace nix 'nix build' nix build --accept-flake-config --no-update-lock-file \
-  --max-jobs 6 --cores 4 --json --out-link result \
+build_cache_targets 2 4 "$build_roots_dir/targets.drvs" result \
   "${targets[@]}" > "$RUNNER_TEMP/cache-build-results.json"
-nix shell --inputs-from . nixpkgs#jq -c jq -er \
-  '[.[].outputs[]] | unique | .[]' "$RUNNER_TEMP/cache-build-results.json" \
+jq -er '[.[].outputs[]] | unique | .[]' "$RUNNER_TEMP/cache-build-results.json" \
   > "$RUNNER_TEMP/cache-paths"
 
 test -s "$RUNNER_TEMP/cache-paths"
 ci_trace nix 'nix print-dev-env' nix print-dev-env --accept-flake-config --no-update-lock-file \
-  --max-jobs 6 --cores 4 --profile "$build_roots_dir/profile" \
+  --max-jobs 2 --cores 4 --profile "$build_roots_dir/profile" \
   .#devShells.x86_64-linux.default >/dev/null
 readlink -e -- "$build_roots_dir/profile" >> "$RUNNER_TEMP/cache-paths"
+check_cache_flake 2 4 "$build_roots_dir/check"
 mapfile -t paths < "$RUNNER_TEMP/cache-paths"
 ci_trace step 'Publish signed closures' /run/wrappers/bin/sudo -n /run/current-system/sw/bin/nix-cache-publish \
   --group nixos-config "${paths[@]}"

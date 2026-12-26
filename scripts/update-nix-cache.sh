@@ -12,7 +12,7 @@ source "${CACHE_UPDATE_VERIFY_HELPER:-$(dirname "${BASH_SOURCE[0]}")/verify-nix-
 : "${CACHE_UPDATE_RUN_URL:?Missing workflow run URL}"
 repository=${CACHE_UPDATE_REPOSITORY:-jinji/nixos-config}
 public_key_file=${CACHE_UPDATE_PUBLIC_KEY_FILE:-modules/system/nix/cache.pub}
-max_jobs=${CACHE_UPDATE_MAX_JOBS:-4}
+max_jobs=${CACHE_UPDATE_MAX_JOBS:-2}
 cores=${CACHE_UPDATE_CORES:-4}
 if [[ ! $max_jobs =~ ^[1-9][0-9]*$ ]]; then
   echo "Invalid CACHE_UPDATE_MAX_JOBS; expected a positive integer." >&2
@@ -40,7 +40,7 @@ fi
 git diff --quiet
 git diff --cached --quiet
 build_roots_dir=$(mktemp -d)
-trap 'find "$build_roots_dir" -maxdepth 1 -type l -delete; rmdir -- "$build_roots_dir"' EXIT
+trap 'find "$build_roots_dir" -maxdepth 1 \( -type l -o -type f \) -delete; rmdir -- "$build_roots_dir"' EXIT
 
 for attempt in 1 2 3; do
   echo "Preparing lock update (attempt $attempt/3)"
@@ -64,15 +64,13 @@ for attempt in 1 2 3; do
   candidate=$(git rev-parse HEAD)
 
   build_cache_kernels "$build_roots_dir/kernel" "$@"
-  ci_trace nix 'nix flake check' nix flake check --accept-flake-config --no-update-lock-file \
-    --max-jobs "$max_jobs" --cores "$cores"
-  ci_trace nix 'nix build' nix build --accept-flake-config --no-update-lock-file \
-    --max-jobs "$max_jobs" --cores "$cores" --json --out-link result "$@" > build-results.json
+  build_cache_targets "$max_jobs" "$cores" "$build_roots_dir/targets.drvs" result "$@" > build-results.json
   jq -er '[.[].outputs[]] | unique | .[]' build-results.json > build-paths.txt
   ci_trace nix 'nix print-dev-env' nix print-dev-env --accept-flake-config --no-update-lock-file \
     --max-jobs "$max_jobs" --cores "$cores" --profile "$build_roots_dir/profile" \
     .#devShells.x86_64-linux.default >/dev/null
   readlink -e -- "$build_roots_dir/profile" >> build-paths.txt
+  check_cache_flake "$max_jobs" "$cores" "$build_roots_dir/check"
   mapfile -t store_paths < build-paths.txt
   ci_trace step 'Publish signed closures' sudo -n /run/current-system/sw/bin/nix-cache-publish --group "$group" "${store_paths[@]}"
   verify_nix_cache "$public_key_file" "${store_paths[@]}"
