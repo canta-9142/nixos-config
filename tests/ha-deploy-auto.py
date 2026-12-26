@@ -1,3 +1,4 @@
+import fcntl
 import io
 import json
 import os
@@ -243,6 +244,29 @@ class AutoRollout(unittest.TestCase):
         ):
             self.cli["main"](Mock())
         return output.getvalue()
+
+    def test_state_lock_blocks_operations_but_allows_deploy_status(self):
+        update_id = "a" * 32
+        node = "rock3b"
+        plan = {"id": update_id, "node": node, "phase": "draining"}
+        with tempfile.TemporaryDirectory() as directory:
+            state_dir = Path(directory)
+            self.cli.update(HOME=state_dir, operate_node=Mock(), make_plan=Mock())
+            (state_dir / f"{update_id}.json").write_text(json.dumps(plan))
+
+            with (state_dir / "lock").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                for args in (("node", "standby", node), ("deploy", "plan", node)):
+                    with self.subTest(args=args), self.assertRaisesRegex(
+                        self.cli["Halt"],
+                        "^Another deployment or node operation is running from this state directory$",
+                    ):
+                        self.run_cli(*args)
+
+                output = self.run_cli("deploy", "status", update_id)
+                self.assertEqual(
+                    json.loads(output), {"plan": plan, "remote": self.info[node]}
+                )
 
     def test_deploy_can_read_and_resume_an_existing_plan_with_both_flag_positions(self):
         update_id = "a" * 32

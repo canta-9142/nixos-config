@@ -10,7 +10,7 @@ import sys
 import tempfile
 import time
 import uuid
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from urllib.parse import quote
 
@@ -237,6 +237,18 @@ def write_state(dst, state):
 
 def save(plan):
     write_state(HOME / f"{plan['id']}.json", plan)
+
+
+@contextmanager
+def operation_lock():
+    with (HOME / "lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise Halt(
+                "Another deployment or node operation is running from this state directory"
+            ) from error
+        yield
 
 
 def retry_ssh(operation, *args, **kwargs):
@@ -976,13 +988,7 @@ def operate_node(action, node, path):
 def node_operation(action, node):
     HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = HOME / f"node-{node}.json"
-    with (HOME / "lock").open("a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as error:
-            raise Halt(
-                "Another deployment or node operation is running from this state directory"
-            ) from error
+    with operation_lock():
         try:
             operate_node(action, node, path)
         except (
@@ -1216,8 +1222,7 @@ def deploy(args):
         plan = json.loads((HOME / f"{args.id.hex}.json").read_text())
         print(json.dumps({"plan": plan, "remote": observe(plan["node"])}, indent=2))
         return
-    with (HOME / "lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with operation_lock():
         if args.deploy_action == "stage":
             stage(args.node, args.rev)
         elif args.deploy_action == "auto":
