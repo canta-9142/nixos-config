@@ -208,32 +208,25 @@
           ) (builtins.attrNames deployNodes)
         );
 
-        nixosConfigurations = {
-          ryzen = inputs.nixpkgs.lib.nixosSystem {
-            system = "x86_64-linux";
-            specialArgs = { inherit inputs; };
-            modules = [ ./hosts/ryzen ];
+        nixosConfigurations =
+          let
+            mkHost =
+              system: hostModule: extraSpecialArgs:
+              inputs.nixpkgs.lib.nixosSystem {
+                inherit system;
+                specialArgs = {
+                  inherit inputs;
+                }
+                // extraSpecialArgs;
+                modules = [ hostModule ];
+              };
+          in
+          {
+            ryzen = mkHost "x86_64-linux" ./hosts/ryzen { };
+            rock3b = mkHost "aarch64-linux" ./hosts/rock3b { };
+            cubiea5e = mkHost "aarch64-linux" ./hosts/cubiea5e { inherit (inputs) cubiea5e; };
+            inspiron5425 = mkHost "x86_64-linux" ./hosts/inspiron5425 { };
           };
-          rock3b = inputs.nixpkgs.lib.nixosSystem {
-            system = "aarch64-linux";
-            specialArgs = { inherit inputs; };
-            modules = [ ./hosts/rock3b ];
-          };
-          cubiea5e = inputs.nixpkgs.lib.nixosSystem {
-            system = "aarch64-linux";
-            specialArgs = {
-              inherit inputs;
-              inherit (inputs) cubiea5e;
-            };
-            modules = [ ./hosts/cubiea5e ];
-          };
-
-          inspiron5425 = inputs.nixpkgs.lib.nixosSystem {
-            system = "x86_64-linux";
-            specialArgs = { inherit inputs; };
-            modules = [ ./hosts/inspiron5425 ];
-          };
-        };
       };
     };
 }
