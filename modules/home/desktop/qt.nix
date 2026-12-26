@@ -2,6 +2,21 @@
 
 let
   inherit (config.gtk) font iconTheme;
+  themeName = "MateriaEverforestDark";
+  # Match the window and view backgrounds in Everforest-Green-Dark.
+  windowBackground = "#272e33";
+  viewBackground = "#293136";
+  kvantumTheme = pkgs.materia-everforest-kvantum.overrideAttrs (old: {
+    postPatch = (old.postPatch or "") + ''
+      theme=${themeName}/${themeName}
+      substituteInPlace "$theme.kvconfig" \
+        --replace-fail 'alt.base.color=#333c43' 'alt.base.color=${viewBackground}' \
+        --replace-fail 'base.color=#333c43' 'base.color=${viewBackground}' \
+        --replace-fail 'window.color=#333c43' 'window.color=${windowBackground}'
+      substituteInPlace "$theme.svg" \
+        --replace-fail '#333c43' '${windowBackground}'
+    '';
+  });
   qtctSettings = {
     Appearance = {
       style = config.qt.style.name;
@@ -20,8 +35,8 @@ in
 
     kvantum = {
       enable = true;
-      themes = [ pkgs.materia-everforest-kvantum ];
-      settings.General.theme = "MateriaEverforestDark";
+      themes = [ kvantumTheme ];
+      settings.General.theme = themeName;
     };
   };
 }
