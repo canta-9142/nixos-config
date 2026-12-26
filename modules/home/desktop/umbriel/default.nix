@@ -117,6 +117,10 @@
           action = "overview-toggle";
           repeat = false;
         };
+        "Mod+Period" = {
+          action = "spawn noctalia msg panel-toggle launcher /emo";
+          repeat = false;
+        };
         "Mod+Q" = {
           action = "window-close";
           repeat = false;
