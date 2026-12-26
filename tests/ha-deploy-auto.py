@@ -6,7 +6,7 @@ import shlex
 import socket
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, call, patch
 
@@ -86,7 +86,10 @@ class AutoRollout(unittest.TestCase):
         self.cli["auto"]("HEAD", preview, allow_reboot)
 
     def test_preview_does_not_stage_or_apply(self):
-        self.run_auto(preview=True)
+        with redirect_stdout(io.StringIO()) as output:
+            self.run_auto(preview=True)
+        self.assertIn("Preview complete. No changes applied.", output.getvalue())
+        self.assertNotIn("Rollout succeeded", output.getvalue())
         self.cli["stage_candidate"].assert_not_called()
         self.cli["save"].assert_not_called()
         self.cli["apply"].assert_not_called()
@@ -94,7 +97,9 @@ class AutoRollout(unittest.TestCase):
     def test_unchanged_nodes_are_skipped(self):
         for node, info in self.info.items():
             info["current"] = info["booted"] = self.candidates[node]
-        self.run_auto()
+        with redirect_stdout(io.StringIO()) as output:
+            self.run_auto()
+        self.assertIn("Rollout succeeded. All nodes are already current.", output.getvalue())
         self.cli["stage_candidate"].assert_not_called()
         self.cli["apply"].assert_not_called()
 
@@ -113,8 +118,12 @@ class AutoRollout(unittest.TestCase):
 
     def test_review_blocks_the_entire_rollout(self):
         self.stage("rock3b", REV, SOURCE)["stage"]["review_reasons"] = ["drbd.conf"]
-        with self.assertRaisesRegex(self.cli["Halt"], "approval required.*rock3b"):
+        with redirect_stderr(io.StringIO()) as errors, self.assertRaisesRegex(
+            self.cli["Halt"], "approval required.*rock3b"
+        ):
             self.run_auto()
+        self.assertIn("rock3b: approval required", errors.getvalue())
+        self.assertIn("cubiea5e: not applied", errors.getvalue())
         self.cli["apply"].assert_not_called()
 
     def test_reboot_needs_explicit_permission(self):
@@ -122,8 +131,10 @@ class AutoRollout(unittest.TestCase):
         with self.assertRaisesRegex(self.cli["Halt"], "approval required.*rock3b"):
             self.run_auto()
         self.cli["apply"].assert_not_called()
-        self.run_auto(allow_reboot=True)
+        with redirect_stdout(io.StringIO()) as output:
+            self.run_auto(allow_reboot=True)
         self.assertEqual(self.cli["apply"].call_args.args[0]["mode"], "reboot")
+        self.assertIn("rock3b: updated (reboot)", output.getvalue())
 
     def test_apply_failure_stops_and_reports_resume_id(self):
         def fail(plan, *_):
@@ -136,6 +147,18 @@ class AutoRollout(unittest.TestCase):
         ):
             self.run_auto()
         self.cli["apply"].assert_called_once()
+
+    def test_partial_rollout_reports_completed_stopped_and_unapplied_nodes(self):
+        self.cli["apply"].side_effect = [None, self.cli["Halt"]("preflight failed")]
+        with redirect_stderr(io.StringIO()) as errors, self.assertRaisesRegex(
+            self.cli["Halt"], "preflight failed"
+        ):
+            self.run_auto()
+        summary = errors.getvalue()
+        self.assertIn("Rollout stopped", summary)
+        self.assertIn("cubiea5e: updated (live)", summary)
+        self.assertIn("ryzen: stopped (phase: planned)", summary)
+        self.assertIn("rock3b: not applied", summary)
 
     def test_lost_confirm_reply_resumes_same_update_and_rolls_out_next_nodes(self):
         members = {member["name"]: member for member in self.snapshot["nodes"]}
@@ -165,10 +188,18 @@ class AutoRollout(unittest.TestCase):
             drbd=Mock(return_value=True),
             drain_confirmed=Mock(return_value=True),
         )
-        with patch("time.sleep") as sleep:
+        with (
+            patch("time.sleep") as sleep,
+            redirect_stdout(io.StringIO()) as output,
+            redirect_stderr(io.StringIO()) as errors,
+        ):
             self.run_auto()
         sleep.assert_called_once_with(5)
         self.assertEqual(confirmed, ["cubiea5e", "ryzen", "rock3b"])
+        self.assertIn("SSH retry 1/3 succeeded", errors.getvalue())
+        self.assertIn("Rollout succeeded", output.getvalue())
+        for node in NODES:
+            self.assertIn(f"  {node}: updated (live)", output.getvalue())
 
     def test_persistent_disconnect_stops_after_three_retries_with_resume_id(self):
         self.cli.update(
@@ -181,6 +212,7 @@ class AutoRollout(unittest.TestCase):
         self.assertEqual(self.cli["mutate"].call_count, 4)
         plan = self.cli["save"].call_args.args[0]
         self.assertEqual(plan["phase"], "draining")
+        self.assertIn("SSH unavailable after 3 retries", str(error.exception))
         self.assertIn(f"ha-ctl deploy resume {plan['id']}", str(error.exception))
 
     def test_resume_rechecks_cluster_after_disconnect(self):

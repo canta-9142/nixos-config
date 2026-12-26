@@ -242,17 +242,23 @@ def save(plan):
 def retry_ssh(operation, *args, **kwargs):
     """Retry reads or resume from a checkpoint, never replay a mutation directly."""
     delays = (5, 10, 20)
-    for attempt, delay in enumerate(delays, 1):
+    for attempt in range(len(delays) + 1):
         try:
-            return operation(*args, **kwargs)
+            result = operation(*args, **kwargs)
         except Unreachable as error:
+            if attempt == len(delays):
+                raise Unreachable(f"{error} after {attempt} retries") from error
+            delay = delays[attempt]
             print(
-                f"{error}. Retrying in {delay}s ({attempt}/{len(delays)})",
+                f"{error}. Retrying in {delay}s ({attempt + 1}/{len(delays)})",
                 file=sys.stderr,
                 flush=True,
             )
             time.sleep(delay)
-    return operation(*args, **kwargs)
+        else:
+            if attempt:
+                print(f"SSH retry {attempt}/{len(delays)} succeeded.", file=sys.stderr)
+            return result
 
 
 def wait_for(description, check, timeout, interval=4):
@@ -556,6 +562,7 @@ def resume(plan):
     node = plan["node"]
     update_id = plan["id"]
     if plan["phase"] == "done":
+        print(f"{node}: {update_id} already committed and rejoined")
         return
     if plan["phase"] == "draining":
         cluster_state = observe(observer(node), "cluster")
@@ -640,7 +647,7 @@ def resume(plan):
     wait_for("Waiting for cluster and DRBD recovery", rejoined, 600)
     plan["phase"] = "done"
     save(plan)
-    print(f"{node}: {update_id} committed and rejoined")
+    print(f"{node}: {update_id} committed and rejoined", flush=True)
 
 
 def finish_live(plan):
@@ -1044,22 +1051,45 @@ def rollout_status(info, candidate, revision):
     return "current" if info["current"] == candidate else "live"
 
 
+def print_rollout_result(outcome, results, stream):
+    print(f"Rollout {outcome}", file=stream)
+    for node, result in results.items():
+        print(f"  {node}: {result}", file=stream)
+
+
 def auto(revision, preview, allow_reboot):
+    results = dict.fromkeys(NODES, "not applied")
+    try:
+        run_rollout(revision, preview, allow_reboot, results)
+    except (Exception, KeyboardInterrupt):
+        if not preview:
+            print_rollout_result("stopped", results, sys.stderr)
+        raise
+    if preview:
+        print("Preview complete. No changes applied.")
+    elif all(result == "already current" for result in results.values()):
+        print("Rollout succeeded. All nodes are already current.")
+    else:
+        print_rollout_result("succeeded", results, sys.stdout)
+
+
+def run_rollout(revision, preview, allow_reboot, results):
     rev, source = revision_source(revision)
     candidates = candidate_systems(source)
     snapshot = retry_ssh(observe, next(iter(NODES)), "cluster")
     require_cluster(snapshot, healthy_peers=True)
     order = rollout_order(NODES, snapshot)
     plans = {}
-    statuses = {}
     print(f"Rollout revision: {rev}", flush=True)
     for node in order:
+        results[node] = "stopped during inspection"
         info = retry_ssh(observe, node)
         update = info["update"]
         if update and update["phase"] not in ("committed", "rolled-back"):
             raise Halt(f"{node}: resolve outstanding update {update['id']}")
         state = rollout_status(info, candidates[node], rev)
         if state == "needs-stage" and not preview:
+            results[node] = "stopped during staging"
             try:
                 info = stage_candidate(node, rev, source)
             except (Halt, OSError, subprocess.SubprocessError) as error:
@@ -1067,7 +1097,7 @@ def auto(revision, preview, allow_reboot):
             state = rollout_status(info, candidates[node], rev)
             if state == "needs-stage":
                 raise Halt(f"{node}: staged system differs from the pinned candidate")
-        statuses[node] = state
+        results[node] = "already current" if state == "current" else "not applied"
         if state in ("live", "reboot", "review"):
             plans[node] = build_plan(node, info, snapshot)
         detail = {
@@ -1083,8 +1113,6 @@ def auto(revision, preview, allow_reboot):
                 + ")"
             )
         print(f"{node}: {detail}", flush=True)
-    if all(state == "current" for state in statuses.values()):
-        print("All nodes are already current.")
     if preview:
         return
 
@@ -1094,11 +1122,15 @@ def auto(revision, preview, allow_reboot):
         if plan["mode"] == "review" or (plan["mode"] == "reboot" and not allow_reboot)
     ]
     if blocked:
+        for node in blocked:
+            results[node] = "approval required"
         raise Halt(f"Rollout approval required before standby: {', '.join(blocked)}")
     # Check every plan before the first standby; apply rechecks each target.
-    for plan in plans.values():
+    for node, plan in plans.items():
+        results[node] = "stopped during preflight"
         retry_ssh(preflight, plan)
         save(plan)
+        results[node] = "not applied"
     while plans:
         snapshot = retry_ssh(observe, next(iter(NODES)), "cluster")
         require_cluster(snapshot, healthy_peers=True)
@@ -1116,6 +1148,7 @@ def auto(revision, preview, allow_reboot):
             subprocess.SubprocessError,
             KeyboardInterrupt,
         ) as error:
+            results[node] = f"stopped (phase: {plan['phase']})"
             cli = "ha-ctl --lan" if USE_LAN else "ha-ctl"
             if USE_SUDO_PASSWORD:
                 cli += " --sudo-password"
@@ -1131,6 +1164,7 @@ def auto(revision, preview, allow_reboot):
                 f"{node}: rollout stopped at {update_id}: {detail}. "
                 f"Check {cli} status {update_id}. Continue with {retry}"
             ) from error
+        results[node] = f"updated ({plan['mode']})"
 
 
 def add_connection_options(parser, *, default=False):
