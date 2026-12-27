@@ -58,9 +58,6 @@
 
     noctalia.url = "github:noctalia-dev/noctalia/cachix";
 
-    herdr.url = "github:herdrdev/herdr/v0.8.0";
-    herdr.inputs.nixpkgs.follows = "nixpkgs";
-
     gitwand.url = "github:canta-9142/GitWand-Nix";
     gitwand.inputs.nixpkgs.follows = "nixpkgs";
 

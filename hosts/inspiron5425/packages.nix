@@ -69,7 +69,6 @@
     inputs.home-manager.packages.${pkgs.stdenv.hostPlatform.system}.default
     inputs.nclean.packages.${pkgs.stdenv.hostPlatform.system}.default
     inputs.qshare.packages.${pkgs.stdenv.hostPlatform.system}.default
-    inputs.herdr.packages.${pkgs.stdenv.hostPlatform.system}.default
     inputs.look.packages.${pkgs.stdenv.hostPlatform.system}.default
     inputs.ghgrab.packages.${pkgs.stdenv.hostPlatform.system}.default
     inputs.line-linux.packages.${pkgs.stdenv.hostPlatform.system}.default
