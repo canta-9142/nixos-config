@@ -334,6 +334,26 @@
         "type": "github"
       }
     },
+    "kizkey": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798468119,
+        "narHash": "sha256-EDojw210+dtmOBmHaHov+9pYvnRUnYd2870NwQKANak=",
+        "owner": "canta-9142",
+        "repo": "kizkey",
+        "rev": "198506903da053be4a2650c9943516e8cc741ae0",
+        "type": "github"
+      },
+      "original": {
+        "owner": "canta-9142",
+        "repo": "kizkey",
+        "type": "github"
+      }
+    },
     "lanzaboote": {
       "inputs": {
         "crane": "crane",
@@ -823,6 +843,7 @@
         "ghgrab": "ghgrab",
         "gitwand": "gitwand",
         "home-manager": "home-manager",
+        "kizkey": "kizkey",
         "lanzaboote": "lanzaboote",
         "line-linux": "line-linux",
         "look": "look",

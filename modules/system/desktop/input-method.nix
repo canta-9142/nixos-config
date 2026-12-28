@@ -16,6 +16,7 @@
         fcitx5-gtk
         fcitx5-skk
         kdePackages.fcitx5-skk-qt
+        inputs.kizkey.packages.${pkgs.stdenv.hostPlatform.system}.fcitx5-kizkey
       ];
       settings.inputMethod = {
         GroupOrder = {

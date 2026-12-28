@@ -42,6 +42,9 @@
     nix-meltype.url = "github:aster-void/nix-meltype";
     nix-meltype.inputs.nixpkgs.follows = "nixpkgs";
 
+    kizkey.url = "github:canta-9142/kizkey";
+    kizkey.inputs.nixpkgs.follows = "nixpkgs";
+
     nix-flatpak.url = "github:gmodena/nix-flatpak";
 
     sops-nix.url = "github:Mic92/sops-nix";
