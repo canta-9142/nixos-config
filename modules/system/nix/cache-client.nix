@@ -15,5 +15,6 @@ in
     extra-trusted-public-keys = [ publicKey ];
     always-allow-substitutes = true;
     fallback = true;
+    narinfo-cache-negative-ttl = 5;
   };
 }
