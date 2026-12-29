@@ -25,6 +25,7 @@ in
     ../../modules/system/desktop
     ../../modules/system/distrobox.nix
     ../../modules/system/cloudflare-warp.nix
+    ../../modules/system/embedded-dev.nix
     ../../modules/system/security/apparmor.nix
     ../../modules/system/security/sudo.nix
     ../../modules/system/printing.nix
