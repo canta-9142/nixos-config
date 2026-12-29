@@ -5,6 +5,7 @@ import os
 import runpy
 import shlex
 import socket
+import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -232,6 +233,73 @@ class AutoRollout(unittest.TestCase):
                 self.run_cli("deploy", "resume", plan["id"])
         sleep.assert_called_once_with(5)
 
+    def test_rejoin_retries_cib_disconnect_and_reconciles_lost_standby_reply(self):
+        node = "ryzen"
+        info = self.stage(node, REV, SOURCE)
+        plan = self.cli["build_plan"](node, info, self.snapshot)
+        plan.update(phase="updating", mode="reboot")
+        info["update"] = {"id": plan["id"], "phase": "committed"}
+        target = next(item for item in self.snapshot["nodes"] if item["name"] == node)
+        target["standby"] = "true"
+        local_cib = Mock(
+            side_effect=[
+                self.cli["CIBUnavailable"]("local CIB unavailable"),
+                self.snapshot,
+                self.snapshot,
+            ]
+        )
+
+        def observe(host, action="inspect"):
+            if action == "inspect":
+                return self.info[host]
+            return local_cib() if host == node else self.snapshot
+
+        def standby(*_):
+            if self.cli["mutate"].call_count == 1:
+                self.assertEqual(local_cib.call_count, 2)
+                raise self.cli["CIBUnavailable"]("CIB disconnected during write")
+            target["standby"] = "false"
+            raise self.cli["Unreachable"]("SSH dropped after releasing standby")
+
+        self.cli.update(
+            observe=Mock(side_effect=observe),
+            mutate=Mock(side_effect=standby),
+            finish_boot=Mock(),
+            drbd=Mock(return_value=True),
+        )
+        with patch("time.sleep") as sleep, redirect_stdout(io.StringIO()):
+            self.cli["resume"](plan)
+        self.assertEqual(plan["phase"], "done")
+        self.assertEqual(sleep.call_args_list, [call(4), call(4), call(4)])
+        self.cli["finish_boot"].assert_called_once_with(plan)
+        self.assertEqual(
+            self.cli["mutate"].call_args_list, [call(node, "standby", node, "off")] * 2
+        )
+
+    def test_rejoin_stops_if_cib_configuration_changes_while_waiting(self):
+        node = "ryzen"
+        info = self.stage(node, REV, SOURCE)
+        plan = self.cli["build_plan"](node, info, self.snapshot)
+        plan["phase"] = "rejoining"
+        info["update"] = {"id": plan["id"], "phase": "committed"}
+        target = next(item for item in self.snapshot["nodes"] if item["name"] == node)
+        target["standby"] = "true"
+        self.cli["mutate"] = Mock()
+        self.cli["observe"].side_effect = [
+            info,
+            self.snapshot,
+            self.cli["CIBUnavailable"]("local CIB unavailable"),
+            info,
+            self.snapshot | {"cib": "changed"},
+        ]
+        with patch("time.sleep") as sleep, self.assertRaisesRegex(
+            self.cli["Halt"], "Cluster state changed before releasing standby"
+        ):
+            self.cli["resume"](plan)
+        sleep.assert_called_once_with(4)
+        self.cli["mutate"].assert_not_called()
+        self.assertEqual(plan["phase"], "rejoining")
+
     def run_cli(self, *args):
         environment = {
             "HA_DEPLOY_NODES": json.dumps(NODES),
@@ -365,6 +433,25 @@ class AutoRollout(unittest.TestCase):
             self.assertEqual(
                 self.cli["ssh_host"](node, mesh=True), "cubiea5e.home.arpa"
             )
+
+    def test_ssh_recognizes_pacemaker_disconnects_from_old_and_new_agents(self):
+        self.cli["sudo_agent_environment"] = Mock(return_value=None)
+        legacy_error = (
+            "ha-deploy-agent: Command '('crm_mon', '--one-shot', '--output-as=xml')'"
+            " returned non-zero exit status 102.\n"
+        )
+        with patch("subprocess.run") as run, redirect_stderr(io.StringIO()):
+            run.return_value = subprocess.CompletedProcess([], 1, stderr=legacy_error)
+            with self.assertRaises(self.cli["CIBUnavailable"]):
+                self.cli["ssh"]("ryzen", "observe", cib=True)
+            run.return_value = subprocess.CompletedProcess([], 102)
+            with self.assertRaises(self.cli["CIBUnavailable"]):
+                self.cli["mutate"]("ryzen", "standby", "ryzen", "off")
+            self.assertIn("-tt", run.call_args.args[0])
+            run.return_value = subprocess.CompletedProcess([], 1)
+            with self.assertRaises(self.cli["Halt"]) as error:
+                self.cli["mutate"]("ryzen", "standby", "ryzen", "off")
+            self.assertNotIsInstance(error.exception, self.cli["CIBUnavailable"])
 
     def test_stage_checks_key_auth_before_running_deploy(self):
         node = "cubiea5e"
@@ -731,6 +818,19 @@ class AgentPower(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "rock3b is unavailable"):
             self.agent["set_standby"]("ryzen", "on", set(NODES))
         self.agent["run"].assert_not_called()
+
+    def test_agent_preserves_pacemaker_disconnect_exit_status(self):
+        script = os.environ.get("HA_DEPLOY_TEST_AGENT", AGENT_SCRIPT)
+        with patch("sys.argv", [str(script), "cluster"]), redirect_stderr(io.StringIO()):
+            for command, expected_status in (("crm_mon", 102), ("systemctl", 1)):
+                failure = subprocess.CalledProcessError(102, (command,))
+                with (
+                    self.subTest(command=command),
+                    patch("subprocess.run", side_effect=failure),
+                    self.assertRaises(SystemExit) as error,
+                ):
+                    runpy.run_path(script, run_name="__main__")
+                self.assertEqual(error.exception.code, expected_status)
 
 
 if __name__ == "__main__":

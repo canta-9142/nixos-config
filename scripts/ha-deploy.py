@@ -2,6 +2,7 @@ import argparse
 import fcntl
 import json
 import os
+import re
 import shlex
 import signal
 import stat
@@ -23,10 +24,21 @@ class Unreachable(Halt):
     pass
 
 
+class CIBUnavailable(Halt):
+    pass
+
+
 HOME = (
     Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "ha-deploy"
 )
 AGENT = "/run/current-system/sw/bin/ha-deploy-agent"
+CRM_EX_DISCONNECT = 102
+# Older agents wrap a Pacemaker disconnect in their generic exit status 1.
+LEGACY_CIB_DISCONNECT = re.compile(
+    r"^ha-deploy-agent: Command '\('(?:crm_mon|cibadmin|crm_standby)', .*\)'"
+    rf" returned non-zero exit status {CRM_EX_DISCONNECT}\.$",
+    re.MULTILINE,
+)
 HTTP_TIMEOUT = 4
 USE_LAN = False
 USE_SUDO_PASSWORD = False
@@ -124,9 +136,10 @@ def agent_forwarding(env):
     return ("-o", f"ForwardAgent={socket}")
 
 
-def ssh(node, *args, privileged=False, mesh=False):
+def ssh(node, *args, privileged=False, mesh=False, cib=False):
     env = sudo_agent_environment() if privileged else None
-    terminal = ["-tt"] if privileged and env is None else ["-n", "-T"]
+    use_tty = privileged and env is None
+    terminal = ["-tt"] if use_tty else ["-n", "-T"]
     command = ["ssh", *terminal, *ssh_options(node, mesh=mesh), *agent_forwarding(env)]
     host = ssh_host(node, mesh=mesh)
     result = subprocess.run(
@@ -135,9 +148,20 @@ def ssh(node, *args, privileged=False, mesh=False):
         check=False,
         env=env,
         stdout=None if privileged else subprocess.PIPE,
+        stderr=subprocess.PIPE if cib and not use_tty else None,
     )
+    if result.stderr:
+        print(result.stderr, file=sys.stderr, end="", flush=True)
     if result.returncode == 255:
         raise Unreachable(f"{node}: SSH connection unavailable")
+    if cib and (
+        result.returncode == CRM_EX_DISCONNECT
+        or (
+            result.returncode == 1
+            and LEGACY_CIB_DISCONNECT.search(result.stderr or "")
+        )
+    ):
+        raise CIBUnavailable(f"{node}: Pacemaker CIB is temporarily unavailable")
     if result.returncode:
         raise Halt(f"{node}: remote command exited with status {result.returncode}")
     return result.stdout
@@ -154,6 +178,7 @@ def observe(node, action="inspect", **kwargs):
             "ha-deploy",
             AGENT,
             action,
+            cib=action == "cluster",
             **kwargs,
         )
     )
@@ -226,7 +251,9 @@ def cluster_status():
 
 
 def mutate(node, *args):
-    ssh(node, "sudo", "-k", "--", AGENT, *args, privileged=True)
+    ssh(
+        node, "sudo", "-k", "--", AGENT, *args, privileged=True, cib=args[0] == "standby"
+    )
 
 
 def write_state(dst, state):
@@ -273,7 +300,7 @@ def retry_ssh(operation, *args, **kwargs):
             return result
 
 
-def wait_for(description, check, timeout, interval=4):
+def wait_for(description, check, timeout, interval=4, *, retry_on=(Unreachable,)):
     deadline = time.monotonic() + timeout
     detail = "condition not met"
     while True:
@@ -281,7 +308,7 @@ def wait_for(description, check, timeout, interval=4):
             result = check()
             if result:
                 return result
-        except Unreachable as error:
+        except retry_on as error:
             detail = str(error)
         remaining = deadline - time.monotonic()
         if remaining <= 0:
@@ -628,19 +655,37 @@ def resume(plan):
         save(plan)
     if plan["phase"] != "rejoining":
         raise Halt("Apply the plan before trying to resume it")
-    info = observe(node)
-    if not status_of(info, plan) or info["update"]["phase"] != "committed":
-        raise Halt("Expected a committed system before releasing standby")
     peer = observer(node)
-    snapshot = observe(peer, "cluster")
-    require_cluster(snapshot, healthy_peers=True, target=node)
-    if snapshot["cib"] != plan["cib"] or not resources_healthy(plan, snapshot):
-        raise Halt("Cluster state changed before releasing standby")
-    target = next(item for item in snapshot["nodes"] if item["name"] == node)
-    if target.get("online") != "true":
-        raise Halt("Updated node has not rejoined Corosync")
-    if target["standby"] == "true":
+    retry_on = (Unreachable, CIBUnavailable)
+
+    def release_standby():
+        info = observe(node)
+        if not status_of(info, plan) or info["update"]["phase"] != "committed":
+            raise Halt("Expected a committed system before releasing standby")
+        snapshot = observe(peer, "cluster")
+        target = require_cluster(snapshot, healthy_peers=True, target=node)[node]
+        if snapshot["cib"] != plan["cib"] or not resources_healthy(plan, snapshot):
+            raise Halt("Cluster state changed before releasing standby")
+        if not member_available(target):
+            return False
+        if target["standby"] == "false":
+            return True
+
+        # Peer membership may be visible before the updated node can use its local CIB.
+        local = observe(node, "cluster")
+        if local["cib"] != plan["cib"]:
+            raise Halt("Local CIB configuration changed before releasing standby")
+        if not local["quorum"]:
+            return False
+        local_target = require_cluster(local, healthy_peers=True, target=node)[node]
+        if not member_available(local_target, standby="true"):
+            return False
         mutate(node, "standby", node, "off")
+        return True
+
+    wait_for(
+        f"Waiting to release standby on {node}", release_standby, 300, retry_on=retry_on
+    )
 
     def rejoined():
         summary = observe(peer, "cluster")
@@ -656,7 +701,7 @@ def resume(plan):
             drbd(disk, synchronized=True) for disk in ("rock3b", "cubiea5e")
         ) and (resources_healthy(plan, summary, both_replicas=True))
 
-    wait_for("Waiting for cluster and DRBD recovery", rejoined, 600)
+    wait_for("Waiting for cluster and DRBD recovery", rejoined, 600, retry_on=retry_on)
     plan["phase"] = "done"
     save(plan)
     print(f"{node}: {update_id} committed and rejoined", flush=True)

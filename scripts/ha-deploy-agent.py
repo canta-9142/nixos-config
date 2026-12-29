@@ -18,6 +18,7 @@ CURRENT = Path("/run/current-system")
 BOOTED = Path("/run/booted-system")
 BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
 CONFIG = Path("etc/ha-deploy.json")
+CRM_EX_DISCONNECT = 102
 BOOT_FILES = ("kernel", "initrd", "kernel-params", "kernel-modules")
 HA_FILES = (
     "corosync/corosync.conf",
@@ -561,6 +562,13 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except subprocess.CalledProcessError as error:
+        print(f"ha-deploy-agent: {error}", file=sys.stderr)
+        if error.cmd[0] in ("crm_mon", "cibadmin", "crm_standby") and (
+            error.returncode == CRM_EX_DISCONNECT
+        ):
+            sys.exit(CRM_EX_DISCONNECT)
+        sys.exit(1)
     except (
         OSError,
         ValueError,
