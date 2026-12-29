@@ -344,13 +344,13 @@
         "lastModified": 1798471512,
         "narHash": "sha256-G+WMdGnMce7T8Vy8ho5Hs59OQoDrKF2fg3f8zCAX/Io=",
         "owner": "canta-9142",
-        "repo": "kizkey",
+        "repo": "kizkey-proto",
         "rev": "08052b9f23ed912e6e905a363c2af52d16bfb284",
         "type": "github"
       },
       "original": {
         "owner": "canta-9142",
-        "repo": "kizkey",
+        "repo": "kizkey-proto",
         "type": "github"
       }
     },
