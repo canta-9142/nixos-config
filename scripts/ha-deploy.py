@@ -374,8 +374,7 @@ def require_cluster(cluster, healthy_peers=False, target=None):
     return nodes
 
 
-def drbd(node, role=None, synchronized=False):
-    resources = observe(node, "drbd")
+def drbd_healthy(resources, role=None, synchronized=False):
     if len(resources) != 1 or resources[0]["name"] != "forgejo":
         return False
     resource = resources[0]
@@ -400,34 +399,45 @@ def drbd(node, role=None, synchronized=False):
     )
 
 
+def drbd(node, role=None, synchronized=False, *, cache=None):
+    if cache is not None:
+        if node not in cache:
+            cache[node] = observe(node, "drbd")
+        resources = cache[node]
+    else:
+        resources = observe(node, "drbd")
+    return drbd_healthy(resources, role=role, synchronized=synchronized)
+
+
 def active(resource):
     return resource.get("active") == "true" and resource.get("role") != "Stopped"
 
 
-def http(node, url):
-    return (
-        ssh(
-            node,
-            "sh",
-            "-c",
-            'command -v curl >/dev/null || exit 127; if curl "$@"; then printf "ok\\n"; fi',
-            "ha-deploy",
-            "--silent",
-            "--fail",
-            "--output",
-            "/dev/null",
-            "--noproxy",
-            "*",
-            "--max-time",
-            str(HTTP_TIMEOUT),
-            "--",
-            url,
-        ).strip()
-        == "ok"
+def http(node, urls):
+    urls = list(urls)
+    if not urls:
+        return set()
+    output = ssh(
+        node,
+        "sh",
+        "-c",
+        (
+            'command -v curl >/dev/null || exit 127; '
+            'timeout="$1"; shift; i=0; '
+            'for url in "$@"; do '
+            'if curl --silent --fail --output /dev/null --noproxy "*" '
+            '--max-time "$timeout" -- "$url"; then '
+            'printf "%d\\n" "$i"; fi; '
+            'i=$((i + 1)); done'
+        ),
+        "ha-deploy",
+        str(HTTP_TIMEOUT),
+        *urls,
     )
+    return {urls[int(index)] for index in output.splitlines()}
 
 
-def resources_healthy(plan, cluster, both_replicas=False):
+def resources_healthy(plan, cluster, both_replicas=False, *, drbd_cache=None):
     peers = [node for node in NODES if node != plan["node"]]
     by_id = {}
     for resource in cluster["resources"]:
@@ -436,21 +446,28 @@ def resources_healthy(plan, cluster, both_replicas=False):
     for resource_id in plan["resources"]:
         if not by_id.get(resource_id):
             return False
+    urls = []
     vip = by_id.get("forgejo-vip")
     if vip:
         if len(vip) != 1 or vip != by_id.get("forgejo-web"):
             return False
         owner = next(iter(vip))
-        if owner not in DRBD_DISKS or not drbd(owner, "Primary"):
+        if owner not in DRBD_DISKS or not drbd(owner, "Primary", cache=drbd_cache):
             return False
         other = next(iter(DRBD_DISKS - {owner}))
-        if (both_replicas or other != plan["node"]) and not drbd(other, "Secondary"):
+        if (both_replicas or other != plan["node"]) and not drbd(
+            other, "Secondary", cache=drbd_cache
+        ):
             return False
-        if not any(http(peer, plan["health"]["forgejo-app"]) for peer in peers):
-            return False
-    return not by_id.get("blog-vip") or any(
-        http(peer, plan["health"]["blog-origin"]) for peer in peers
-    )
+        urls.append(plan["health"]["forgejo-app"])
+    if by_id.get("blog-vip"):
+        urls.append(plan["health"]["blog-origin"])
+    remaining = set(urls)
+    for peer in peers:
+        if not remaining:
+            break
+        remaining -= http(peer, [url for url in urls if url in remaining])
+    return not remaining
 
 
 def drain_confirmed(plan):
@@ -489,8 +506,12 @@ def preflight(plan):
     if snapshot["cib"] != plan["cib"]:
         raise Halt("CIB configuration changed since planning")
     require_cluster(snapshot, healthy_peers=True)
-    disks = [drbd(disk, synchronized=True) for disk in ("rock3b", "cubiea5e")]
-    if not all(disks) or not resources_healthy(plan, snapshot):
+    drbd_cache = {}
+    disks = [
+        drbd(disk, synchronized=True, cache=drbd_cache)
+        for disk in ("rock3b", "cubiea5e")
+    ]
+    if not all(disks) or not resources_healthy(plan, snapshot, drbd_cache=drbd_cache):
         raise Halt("Cluster resources or Forgejo DRBD are unhealthy")
 
 
@@ -646,11 +667,13 @@ def resume(plan):
                     raise
         plan["phase"] = "updating"
         save(plan)
+    committed = False
     if plan["phase"] == "updating":
         if plan["mode"] == "live":
             finish_live(plan)
         else:
             finish_boot(plan)
+        committed = True
         plan["phase"] = "rejoining"
         save(plan)
     if plan["phase"] != "rejoining":
@@ -659,12 +682,15 @@ def resume(plan):
     retry_on = (Unreachable, CIBUnavailable)
 
     def release_standby():
-        info = observe(node)
-        if not status_of(info, plan) or info["update"]["phase"] != "committed":
-            raise Halt("Expected a committed system before releasing standby")
+        nonlocal committed
+        if not committed:
+            info = observe(node)
+            if not status_of(info, plan) or info["update"]["phase"] != "committed":
+                raise Halt("Expected a committed system before releasing standby")
+            committed = True
         snapshot = observe(peer, "cluster")
         target = require_cluster(snapshot, healthy_peers=True, target=node)[node]
-        if snapshot["cib"] != plan["cib"] or not resources_healthy(plan, snapshot):
+        if snapshot["cib"] != plan["cib"]:
             raise Halt("Cluster state changed before releasing standby")
         if not member_available(target):
             return False
@@ -680,6 +706,8 @@ def resume(plan):
         local_target = require_cluster(local, healthy_peers=True, target=node)[node]
         if not member_available(local_target, standby="true"):
             return False
+        if not resources_healthy(plan, snapshot):
+            raise Halt("Cluster state changed before releasing standby")
         mutate(node, "standby", node, "off")
         return True
 
@@ -697,9 +725,13 @@ def resume(plan):
         ):
             return False
         require_cluster(summary, healthy_peers=True)
+        drbd_cache = {}
         return all(
-            drbd(disk, synchronized=True) for disk in ("rock3b", "cubiea5e")
-        ) and (resources_healthy(plan, summary, both_replicas=True))
+            drbd(disk, synchronized=True, cache=drbd_cache)
+            for disk in ("rock3b", "cubiea5e")
+        ) and resources_healthy(
+            plan, summary, both_replicas=True, drbd_cache=drbd_cache
+        )
 
     wait_for("Waiting for cluster and DRBD recovery", rejoined, 600, retry_on=retry_on)
     plan["phase"] = "done"
@@ -893,6 +925,7 @@ def node_online(node, path, plan, *, after_reboot=False):
 
     def recovered():
         snapshot, nodes = node_snapshot(node, plan, recovery=True)
+        drbd_cache = {}
         return (
             not snapshot["failures"]
             and all(
@@ -900,9 +933,14 @@ def node_online(node, path, plan, *, after_reboot=False):
             )
             and (
                 not plan["drbd"]
-                or all(drbd(name, synchronized=True) for name in sorted(DRBD_DISKS))
+                or all(
+                    drbd(name, synchronized=True, cache=drbd_cache)
+                    for name in sorted(DRBD_DISKS)
+                )
             )
-            and resources_healthy(plan, snapshot, both_replicas=True)
+            and resources_healthy(
+                plan, snapshot, both_replicas=True, drbd_cache=drbd_cache
+            )
         )
 
     wait_for(f"Waiting for {node} and its resources to recover", recovered, 600)
@@ -1010,10 +1048,14 @@ def operate_node(action, node, path):
                 f"Run {node_command_hint('online', node)} before starting a new evacuation"
             )
         plan = new_node_plan(node, info, snapshot)
+        drbd_cache = {}
         if (
             plan["drbd"]
-            and not all(drbd(name, synchronized=True) for name in sorted(DRBD_DISKS))
-        ) or not resources_healthy(plan, snapshot):
+            and not all(
+                drbd(name, synchronized=True, cache=drbd_cache)
+                for name in sorted(DRBD_DISKS)
+            )
+        ) or not resources_healthy(plan, snapshot, drbd_cache=drbd_cache):
             raise Halt("Cluster resources or Forgejo DRBD are unhealthy before standby")
         write_state(path, plan)
     if target.get("standby") != "true":

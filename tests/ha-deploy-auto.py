@@ -289,7 +289,6 @@ class AutoRollout(unittest.TestCase):
             info,
             self.snapshot,
             self.cli["CIBUnavailable"]("local CIB unavailable"),
-            info,
             self.snapshot | {"cib": "changed"},
         ]
         with patch("time.sleep") as sleep, self.assertRaisesRegex(
@@ -299,6 +298,168 @@ class AutoRollout(unittest.TestCase):
         sleep.assert_called_once_with(4)
         self.cli["mutate"].assert_not_called()
         self.assertEqual(plan["phase"], "rejoining")
+
+    def test_rejoin_reuses_drbd_and_defers_health_checks_until_local_cib_is_ready(self):
+        node = "ryzen"
+        info = self.stage(node, REV, SOURCE)
+        info["inventory"]["health"] = {
+            "forgejo-app": "http://192.168.11.240:3000/api/healthz",
+            "blog-origin": "http://192.168.11.241:8082/",
+        }
+        info["update"] = {"id": "unused", "phase": "committed"}
+        self.snapshot["resources"].extend(
+            [
+                {
+                    "id": "forgejo-web",
+                    "role": "Started",
+                    "active": "true",
+                    "nodes": ["rock3b"],
+                },
+                {
+                    "id": "forgejo-vip",
+                    "role": "Started",
+                    "active": "true",
+                    "nodes": ["rock3b"],
+                },
+                {
+                    "id": "blog-vip",
+                    "role": "Started",
+                    "active": "true",
+                    "nodes": ["cubiea5e"],
+                },
+            ]
+        )
+        plan = self.cli["build_plan"](node, info, self.snapshot)
+        plan["phase"] = "rejoining"
+        info["update"] = {"id": plan["id"], "phase": "committed"}
+        target = next(item for item in self.snapshot["nodes"] if item["name"] == node)
+        target["standby"] = "true"
+
+        def drbd_state(role, peer_names):
+            return [
+                {
+                    "name": "forgejo",
+                    "role": role,
+                    "devices": [{"disk-state": "UpToDate", "quorum": True}],
+                    "connections": [
+                        {
+                            "name": peer,
+                            "connection-state": "Connected",
+                            "peer_devices": [
+                                {
+                                    "peer-disk-state": "Diskless"
+                                    if peer == "ryzen"
+                                    else "UpToDate",
+                                    "replication-state": "Established",
+                                }
+                            ],
+                        }
+                        for peer in peer_names
+                    ],
+                }
+            ]
+
+        drbd_payloads = {
+            "rock3b": drbd_state("Primary", ("cubiea5e", "ryzen")),
+            "cubiea5e": drbd_state("Secondary", ("rock3b", "ryzen")),
+        }
+        local_cib = Mock(
+            side_effect=[
+                self.cli["CIBUnavailable"]("local CIB unavailable"),
+                self.snapshot,
+            ]
+        )
+        drbd_calls = []
+
+        def observe(host, action="inspect"):
+            if action == "inspect":
+                return self.info[host]
+            if action == "drbd":
+                drbd_calls.append(host)
+                return drbd_payloads[host]
+            return local_cib() if host == node else self.snapshot
+
+        def standby(*_):
+            # Health checks only ran once after the local CIB became ready.
+            self.assertEqual(drbd_calls, ["rock3b", "cubiea5e"])
+            self.assertEqual(
+                http.call_args_list,
+                [
+                    call(
+                        "cubiea5e",
+                        [
+                            "http://192.168.11.240:3000/api/healthz",
+                            "http://192.168.11.241:8082/",
+                        ],
+                    )
+                ],
+            )
+            target["standby"] = "false"
+
+        http = Mock(side_effect=lambda _peer, urls: set(urls))
+        self.cli.update(
+            observe=Mock(side_effect=observe),
+            mutate=Mock(side_effect=standby),
+            http=http,
+        )
+        with patch("time.sleep") as sleep, redirect_stdout(io.StringIO()):
+            self.cli["resume"](plan)
+        self.assertEqual(plan["phase"], "done")
+        sleep.assert_called_once_with(4)
+        # Rejoining inspects once for committed, then DRBD twice for release and twice for rejoined.
+        inspect_calls = [
+            entry
+            for entry in self.cli["observe"].call_args_list
+            if len(entry.args) == 1
+        ]
+        self.assertEqual(inspect_calls, [call(node)])
+        self.assertEqual(drbd_calls, ["rock3b", "cubiea5e", "rock3b", "cubiea5e"])
+        self.assertEqual(http.call_count, 2)
+
+    def test_resources_healthy_batches_http_and_falls_back_only_for_failed_urls(self):
+        node = "cubiea5e"
+        info = self.stage(node, REV, SOURCE)
+        forgejo_url = "http://192.168.11.240:3000/api/healthz"
+        blog_url = "http://192.168.11.241:8082/"
+        info["inventory"]["health"] = {
+            "forgejo-app": forgejo_url,
+            "blog-origin": blog_url,
+        }
+        self.snapshot["resources"].extend(
+            [
+                {
+                    "id": "forgejo-web",
+                    "role": "Started",
+                    "active": "true",
+                    "nodes": ["rock3b"],
+                },
+                {
+                    "id": "forgejo-vip",
+                    "role": "Started",
+                    "active": "true",
+                    "nodes": ["rock3b"],
+                },
+                {
+                    "id": "blog-vip",
+                    "role": "Started",
+                    "active": "true",
+                    "nodes": ["ryzen"],
+                },
+            ]
+        )
+        plan = self.cli["build_plan"](node, info, self.snapshot)
+        ssh_mock = Mock(side_effect=["0\n", "0\n"])
+        self.cli.update(
+            drbd=Mock(return_value=True),
+            ssh=ssh_mock,
+        )
+        self.assertTrue(self.cli["resources_healthy"](plan, self.snapshot))
+        self.assertEqual(ssh_mock.call_count, 2)
+        first_call, second_call = ssh_mock.call_args_list
+        self.assertEqual(first_call.args[0], "rock3b")
+        self.assertEqual(first_call.args[-2:], (forgejo_url, blog_url))
+        self.assertEqual(second_call.args[0], "ryzen")
+        self.assertEqual(second_call.args[-1:], (blog_url,))
 
     def run_cli(self, *args):
         environment = {
