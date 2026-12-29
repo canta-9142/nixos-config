@@ -8,6 +8,20 @@ source "$(dirname "${BASH_SOURCE[0]}")/build-cache-kernels.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/verify-nix-cache.sh"
 
 test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
+
+# Skip superseded push runs so an older commit queued behind update-lock does
+# not rebuild or overwrite the latest Cubie cache mirror snapshot.
+latest_main_line=$(git ls-remote --exit-code origin refs/heads/main)
+latest_main=${latest_main_line%%[[:space:]]*}
+if [[ ! $latest_main =~ ^[0-9a-f]{40}$ ]]; then
+  echo "Could not resolve origin/main commit." >&2
+  exit 1
+fi
+if [[ $latest_main != "$EXPECTED_COMMIT" ]]; then
+  echo "Skipping build and publish: origin/main ($latest_main) has moved past $EXPECTED_COMMIT."
+  exit 0
+fi
+
 mapfile -t targets < scripts/nix-cache-targets
 build_roots_dir=$(mktemp -d "$RUNNER_TEMP/nix-cache.XXXXXX")
 trap 'find "$build_roots_dir" -maxdepth 1 \( -type l -o -type f \) -delete; rmdir -- "$build_roots_dir"' EXIT
