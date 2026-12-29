@@ -1206,10 +1206,49 @@ def print_rollout_result(outcome, results, stream):
         print(f"  {node}: {result}", file=stream)
 
 
-def auto(revision, preview, allow_reboot):
+def resolve_review_approval(allow_review, review_reason):
+    if review_reason is not None:
+        reason = review_reason.strip()
+        if not reason:
+            raise Halt("Rolling review approval reason must not be empty")
+        return reason
+    if allow_review:
+        return "approved"
+    return None
+
+
+def deploy_cli():
+    cli = "ha-ctl --lan" if USE_LAN else "ha-ctl"
+    if USE_SUDO_PASSWORD:
+        cli += " --sudo-password"
+    return f"{cli} deploy"
+
+
+def auto_command_hint(
+    rev, *, allow_reboot=False, allow_review=False, review_reason=None
+):
+    command = f"{deploy_cli()} auto --rev {rev}"
+    if allow_reboot:
+        command += " --allow-reboot"
+    if review_reason is not None:
+        command += f" --approve-rolling-review {shlex.quote(review_reason)}"
+    elif allow_review:
+        command += " --allow-review"
+    return command
+
+
+def auto(revision, preview, allow_reboot, allow_review=False, review_reason=None):
+    resolve_review_approval(allow_review, review_reason)
     results = dict.fromkeys(NODES, "not applied")
     try:
-        run_rollout(revision, preview, allow_reboot, results)
+        run_rollout(
+            revision,
+            preview,
+            allow_reboot,
+            results,
+            allow_review=allow_review,
+            review_reason=review_reason,
+        )
     except (Exception, KeyboardInterrupt):
         if not preview:
             print_rollout_result("stopped", results, sys.stderr)
@@ -1222,7 +1261,10 @@ def auto(revision, preview, allow_reboot):
         print_rollout_result("succeeded", results, sys.stdout)
 
 
-def run_rollout(revision, preview, allow_reboot, results):
+def run_rollout(
+    revision, preview, allow_reboot, results, *, allow_review=False, review_reason=None
+):
+    approval = resolve_review_approval(allow_review, review_reason)
     rev, source = revision_source(revision)
     candidates = candidate_systems(source)
     snapshot = retry_ssh(observe, next(iter(NODES)), "cluster")
@@ -1265,15 +1307,33 @@ def run_rollout(revision, preview, allow_reboot, results):
     if preview:
         return
 
+    needs_review = any(plan["mode"] == "review" for plan in plans.values())
+    needs_reboot = any(
+        plan["mode"] == "reboot" or plan["stage"]["reboot_reasons"]
+        for plan in plans.values()
+    )
     blocked = [
         node
         for node, plan in plans.items()
-        if plan["mode"] == "review" or (plan["mode"] == "reboot" and not allow_reboot)
+        if (plan["mode"] == "review" and not approval)
+        or (
+            (plan["mode"] == "reboot" or plan["stage"]["reboot_reasons"])
+            and not allow_reboot
+        )
     ]
     if blocked:
         for node in blocked:
             results[node] = "approval required"
-        raise Halt(f"Rollout approval required before standby: {', '.join(blocked)}")
+        hint = auto_command_hint(
+            rev,
+            allow_reboot=allow_reboot or needs_reboot,
+            allow_review=allow_review or needs_review,
+            review_reason=approval if review_reason is not None else None,
+        )
+        raise Halt(
+            f"Rollout approval required before standby: {', '.join(blocked)}. "
+            f"Continue with {hint}"
+        )
     # Check every plan before the first standby; apply rechecks each target.
     for node, plan in plans.items():
         results[node] = "stopped during preflight"
@@ -1286,9 +1346,16 @@ def run_rollout(revision, preview, allow_reboot, results):
         node = rollout_order(plans, snapshot)[0]
         plan = plans.pop(node)
         update_id = plan["id"]
-        print(f"{node}: applying {update_id} ({plan['mode']})", flush=True)
+        node_review = approval if plan["mode"] == "review" else None
+        effective_mode = (
+            "reboot"
+            if plan["mode"] == "reboot" or plan["stage"]["reboot_reasons"]
+            else "live"
+        )
+        mode_label = f"{effective_mode}, reviewed" if node_review else effective_mode
+        print(f"{node}: applying {update_id} ({mode_label})", flush=True)
         try:
-            apply(plan, allow_reboot, None)
+            apply(plan, allow_reboot, node_review)
         except (
             Halt,
             OSError,
@@ -1298,14 +1365,14 @@ def run_rollout(revision, preview, allow_reboot, results):
             KeyboardInterrupt,
         ) as error:
             results[node] = f"stopped (phase: {plan['phase']})"
-            cli = "ha-ctl --lan" if USE_LAN else "ha-ctl"
-            if USE_SUDO_PASSWORD:
-                cli += " --sudo-password"
-            cli += " deploy"
+            cli = deploy_cli()
             if plan["phase"] == "planned":
-                retry = f"{cli} auto --rev {rev}"
-                if allow_reboot:
-                    retry += " --allow-reboot"
+                retry = auto_command_hint(
+                    rev,
+                    allow_reboot=allow_reboot,
+                    allow_review=allow_review,
+                    review_reason=approval if review_reason is not None else None,
+                )
             else:
                 retry = f"{cli} resume {update_id}"
             detail = str(error) or "interrupted"
@@ -1313,7 +1380,7 @@ def run_rollout(revision, preview, allow_reboot, results):
                 f"{node}: rollout stopped at {update_id}: {detail}. "
                 f"Check {cli} status {update_id}. Continue with {retry}"
             ) from error
-        results[node] = f"updated ({plan['mode']})"
+        results[node] = f"updated ({mode_label})"
 
 
 def add_connection_options(parser, *, default=False):
@@ -1350,12 +1417,15 @@ def add_deploy_commands(parser):
         help="Compare candidates without staging or applying",
     )
     auto_options.add_argument("--allow-reboot", action="store_true")
+    auto_options.add_argument("--allow-review", action="store_true")
+    auto_options.add_argument("--approve-rolling-review", metavar="REASON")
     actions.add_parser("plan").add_argument("node", choices=NODES)
     for action in ("status", "apply", "resume", "recover"):
         options = actions.add_parser(action)
         options.add_argument("id", type=uuid.UUID)
         if action == "apply":
             options.add_argument("--allow-reboot", action="store_true")
+            options.add_argument("--allow-review", action="store_true")
             options.add_argument("--approve-rolling-review", metavar="REASON")
 
 
@@ -1369,13 +1439,25 @@ def deploy(args):
         if args.deploy_action == "stage":
             stage(args.node, args.rev)
         elif args.deploy_action == "auto":
-            auto(args.rev, args.plan, args.allow_reboot)
+            auto(
+                args.rev,
+                args.plan,
+                args.allow_reboot,
+                args.allow_review,
+                args.approve_rolling_review,
+            )
         elif args.deploy_action == "plan":
             make_plan(args.node)
         else:
             plan = json.loads((HOME / f"{args.id.hex}.json").read_text())
             if args.deploy_action == "apply":
-                apply(plan, args.allow_reboot, args.approve_rolling_review)
+                apply(
+                    plan,
+                    args.allow_reboot,
+                    resolve_review_approval(
+                        args.allow_review, args.approve_rolling_review
+                    ),
+                )
             elif args.deploy_action == "recover":
                 mutate(plan["node"], "recover", plan["id"])
             else:

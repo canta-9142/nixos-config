@@ -85,8 +85,16 @@ class AutoRollout(unittest.TestCase):
         self.info[node] = staged
         return staged
 
-    def run_auto(self, preview=False, allow_reboot=False):
-        self.cli["auto"]("HEAD", preview, allow_reboot)
+    def run_auto(
+        self,
+        preview=False,
+        allow_reboot=False,
+        allow_review=False,
+        review_reason=None,
+    ):
+        self.cli["auto"](
+            "HEAD", preview, allow_reboot, allow_review, review_reason
+        )
 
     def test_preview_does_not_stage_or_apply(self):
         with redirect_stdout(io.StringIO()) as output:
@@ -122,12 +130,102 @@ class AutoRollout(unittest.TestCase):
     def test_review_blocks_the_entire_rollout(self):
         self.stage("rock3b", REV, SOURCE)["stage"]["review_reasons"] = ["drbd.conf"]
         with redirect_stderr(io.StringIO()) as errors, self.assertRaisesRegex(
-            self.cli["Halt"], "approval required.*rock3b"
+            self.cli["Halt"],
+            rf"approval required.*rock3b.*ha-ctl deploy auto --rev {REV} --allow-review",
         ):
             self.run_auto()
         self.assertIn("rock3b: approval required", errors.getvalue())
         self.assertIn("cubiea5e: not applied", errors.getvalue())
         self.cli["apply"].assert_not_called()
+
+    def test_review_allows_rollout_with_allow_review_or_reason(self):
+        for kwargs, expected_reason in (
+            ({"allow_review": True}, "approved"),
+            ({"review_reason": "checked forgejo changelog"}, "checked forgejo changelog"),
+        ):
+            with self.subTest(kwargs=kwargs):
+                self.cli["apply"].reset_mock()
+                self.stage("rock3b", REV, SOURCE)["stage"]["review_reasons"] = [
+                    "forgejoVersion"
+                ]
+                with redirect_stdout(io.StringIO()) as output:
+                    self.run_auto(**kwargs)
+                self.assertEqual(
+                    [
+                        (call.args[0]["node"], call.args[2])
+                        for call in self.cli["apply"].call_args_list
+                    ],
+                    [
+                        ("cubiea5e", None),
+                        ("ryzen", None),
+                        ("rock3b", expected_reason),
+                    ],
+                )
+                self.assertIn("rock3b: updated (live, reviewed)", output.getvalue())
+                self.assertIn("cubiea5e: updated (live)", output.getvalue())
+
+    def test_review_and_reboot_require_both_approvals(self):
+        stage = self.stage("rock3b", REV, SOURCE)["stage"]
+        stage["review_reasons"] = ["forgejoVersion"]
+        stage["reboot_reasons"] = ["kernel"]
+        with self.assertRaisesRegex(
+            self.cli["Halt"],
+            rf"approval required.*rock3b.*ha-ctl deploy auto --rev {REV} --allow-reboot --allow-review",
+        ):
+            self.run_auto(allow_review=True)
+        self.cli["apply"].assert_not_called()
+        with self.assertRaisesRegex(
+            self.cli["Halt"],
+            rf"approval required.*rock3b.*ha-ctl deploy auto --rev {REV} --allow-reboot --approve-rolling-review 'checked changelog'",
+        ):
+            self.run_auto(review_reason="checked changelog")
+        self.cli["apply"].assert_not_called()
+        with redirect_stdout(io.StringIO()) as output:
+            self.run_auto(allow_reboot=True, allow_review=True)
+        self.assertIn("rock3b: updated (reboot, reviewed)", output.getvalue())
+
+    def test_empty_review_reason_is_rejected(self):
+        with self.assertRaisesRegex(self.cli["Halt"], "must not be empty"):
+            self.run_auto(review_reason="   ")
+        self.cli["observe"].assert_not_called()
+        self.cli["stage_candidate"].assert_not_called()
+
+    def test_planned_failure_hint_preserves_review_flags(self):
+        self.cli["apply"].side_effect = self.cli["Halt"]("preflight failed")
+        with self.assertRaisesRegex(
+            self.cli["Halt"],
+            rf"Continue with ha-ctl deploy auto --rev {REV} --allow-review",
+        ):
+            self.run_auto(allow_review=True)
+        with self.assertRaisesRegex(
+            self.cli["Halt"],
+            rf"Continue with ha-ctl deploy auto --rev {REV} --approve-rolling-review 'checked changelog'",
+        ):
+            self.run_auto(review_reason="checked changelog")
+
+    def test_cli_parses_review_approval_flags_for_auto_and_apply(self):
+        update_id = "a" * 32
+        plan = {"id": update_id, "node": "rock3b", "phase": "planned", "mode": "review"}
+        with tempfile.TemporaryDirectory() as directory:
+            state_dir = Path(directory)
+            self.cli.update(HOME=state_dir, auto=Mock(), apply=Mock())
+            (state_dir / f"{update_id}.json").write_text(json.dumps(plan))
+            self.run_cli("deploy", "auto", "--allow-review")
+            self.cli["auto"].assert_called_once_with("HEAD", False, False, True, None)
+            self.cli["auto"].reset_mock()
+            self.run_cli(
+                "deploy", "auto", "--approve-rolling-review", "checked changelog"
+            )
+            self.cli["auto"].assert_called_once_with(
+                "HEAD", False, False, False, "checked changelog"
+            )
+            self.run_cli("deploy", "apply", update_id, "--allow-review")
+            self.cli["apply"].assert_called_once_with(plan, False, "approved")
+            self.cli["apply"].reset_mock()
+            self.run_cli(
+                "deploy", "apply", update_id, "--approve-rolling-review", "checked"
+            )
+            self.cli["apply"].assert_called_once_with(plan, False, "checked")
 
     def test_reboot_needs_explicit_permission(self):
         self.stage("rock3b", REV, SOURCE)["stage"]["reboot_reasons"] = ["kernel"]
