@@ -9,7 +9,7 @@
     stlink
   ];
 
-  environment.systemPackages = with pkgs [
+  environment.systemPackages = with pkgs; [
     picocom
     usbutils
     openocd
