@@ -7,6 +7,7 @@ import shlex
 import socket
 import subprocess
 import tempfile
+import threading
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -270,7 +271,7 @@ class AutoRollout(unittest.TestCase):
         with patch("time.sleep") as sleep, redirect_stdout(io.StringIO()):
             self.cli["resume"](plan)
         self.assertEqual(plan["phase"], "done")
-        self.assertEqual(sleep.call_args_list, [call(4), call(4), call(4)])
+        self.assertEqual(sleep.call_args_list, [call(1), call(2), call(4)])
         self.cli["finish_boot"].assert_called_once_with(plan)
         self.assertEqual(
             self.cli["mutate"].call_args_list, [call(node, "standby", node, "off")] * 2
@@ -295,7 +296,7 @@ class AutoRollout(unittest.TestCase):
             self.cli["Halt"], "Cluster state changed before releasing standby"
         ):
             self.cli["resume"](plan)
-        sleep.assert_called_once_with(4)
+        sleep.assert_called_once_with(1)
         self.cli["mutate"].assert_not_called()
         self.assertEqual(plan["phase"], "rejoining")
 
@@ -381,7 +382,7 @@ class AutoRollout(unittest.TestCase):
 
         def standby(*_):
             # Health checks only ran once after the local CIB became ready.
-            self.assertEqual(drbd_calls, ["rock3b", "cubiea5e"])
+            self.assertEqual(sorted(drbd_calls), ["cubiea5e", "rock3b"])
             self.assertEqual(
                 http.call_args_list,
                 [
@@ -405,7 +406,7 @@ class AutoRollout(unittest.TestCase):
         with patch("time.sleep") as sleep, redirect_stdout(io.StringIO()):
             self.cli["resume"](plan)
         self.assertEqual(plan["phase"], "done")
-        sleep.assert_called_once_with(4)
+        sleep.assert_called_once_with(1)
         # Rejoining inspects once for committed, then DRBD twice for release and twice for rejoined.
         inspect_calls = [
             entry
@@ -413,7 +414,9 @@ class AutoRollout(unittest.TestCase):
             if len(entry.args) == 1
         ]
         self.assertEqual(inspect_calls, [call(node)])
-        self.assertEqual(drbd_calls, ["rock3b", "cubiea5e", "rock3b", "cubiea5e"])
+        self.assertEqual(
+            sorted(drbd_calls), ["cubiea5e", "cubiea5e", "rock3b", "rock3b"]
+        )
         self.assertEqual(http.call_count, 2)
 
     def test_resources_healthy_batches_http_and_falls_back_only_for_failed_urls(self):
@@ -460,6 +463,83 @@ class AutoRollout(unittest.TestCase):
         self.assertEqual(first_call.args[-2:], (forgejo_url, blog_url))
         self.assertEqual(second_call.args[0], "ryzen")
         self.assertEqual(second_call.args[-1:], (blog_url,))
+
+    def test_wait_for_backs_off_gradually_and_accepts_scalar_interval(self):
+        attempts = iter([False, False, False, False, "ready"])
+        with patch("time.sleep") as sleep:
+            result = self.cli["wait_for"]("test", lambda: next(attempts), 60)
+        self.assertEqual(result, "ready")
+        self.assertEqual(
+            sleep.call_args_list, [call(1), call(2), call(4), call(4)]
+        )
+
+        scalar_attempts = iter([False, False, "done"])
+        with patch("time.sleep") as sleep:
+            result = self.cli["wait_for"](
+                "scalar", lambda: next(scalar_attempts), 60, interval=2
+            )
+        self.assertEqual(result, "done")
+        self.assertEqual(sleep.call_args_list, [call(2), call(2)])
+
+    def test_resources_healthy_and_drbd_all_run_checks_in_parallel(self):
+        node = "ryzen"
+        info = self.stage(node, REV, SOURCE)
+        info["inventory"]["health"] = {
+            "forgejo-app": "http://192.168.11.240:3000/api/healthz",
+            "blog-origin": "http://192.168.11.241:8082/",
+        }
+        self.snapshot["resources"].extend(
+            [
+                {
+                    "id": "forgejo-web",
+                    "role": "Started",
+                    "active": "true",
+                    "nodes": ["rock3b"],
+                },
+                {
+                    "id": "forgejo-vip",
+                    "role": "Started",
+                    "active": "true",
+                    "nodes": ["rock3b"],
+                },
+                {
+                    "id": "blog-vip",
+                    "role": "Started",
+                    "active": "true",
+                    "nodes": ["cubiea5e"],
+                },
+            ]
+        )
+        plan = self.cli["build_plan"](node, info, self.snapshot)
+
+        # resources_healthy should execute both DRBD checks and HTTP concurrently.
+        three_way = threading.Barrier(3, timeout=2)
+
+        def parallel_drbd(*_args, **_kwargs):
+            three_way.wait()
+            return True
+
+        def parallel_http(_peer, urls):
+            three_way.wait()
+            return set(urls)
+
+        self.cli.update(drbd=parallel_drbd, http=parallel_http)
+        self.assertTrue(self.cli["resources_healthy"](plan, self.snapshot))
+
+        # drbd_all should query both DRBD replicas concurrently.
+        two_way = threading.Barrier(2, timeout=2)
+        seen = []
+
+        def parallel_drbd_pair(disk, **_kwargs):
+            seen.append(disk)
+            two_way.wait()
+            return True
+
+        self.cli["drbd"] = parallel_drbd_pair
+        self.assertTrue(
+            self.cli["drbd_all"](("rock3b", "cubiea5e"), synchronized=True)
+        )
+        self.assertEqual(sorted(seen), ["cubiea5e", "rock3b"])
 
     def run_cli(self, *args):
         environment = {
