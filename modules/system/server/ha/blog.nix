@@ -11,6 +11,7 @@ let
   origins = [
     "ryzen"
     "cubiea5e"
+    "rock3b"
   ];
   isOrigin = lib.elem hostname origins;
   originNodes = lib.filter (node: lib.elem node.name origins) ha.member.nodes;
@@ -73,10 +74,6 @@ in
           preferred = {
             idSuffix = "prefer-ryzen";
             node = "ryzen";
-          };
-          excluded = {
-            idSuffix = "exclude-rock";
-            node = "rock3b";
           };
         };
       }

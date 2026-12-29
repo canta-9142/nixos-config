@@ -6,7 +6,7 @@
   originNodes,
   interfaces,
   preferred,
-  excluded,
+  excluded ? null,
 }:
 let
   vipInterfaces = lib.concatMapStrings (node: ''
@@ -48,8 +48,10 @@ in
       </group>
     </resources>
     <constraints>
-      <rsc_location id="${name}-${preferred.idSuffix}" rsc="${name}-origin" node="${preferred.node}" score="100"/>
-      <rsc_location id="${name}-${excluded.idSuffix}" rsc="${name}-origin" node="${excluded.node}" score="-INFINITY"/>
+      <rsc_location id="${name}-${preferred.idSuffix}" rsc="${name}-origin" node="${preferred.node}" score="100"/>${
+        lib.optionalString (excluded != null)
+          "\n    <rsc_location id=\"${name}-${excluded.idSuffix}\" rsc=\"${name}-origin\" node=\"${excluded.node}\" score=\"-INFINITY\"/>"
+      }
     </constraints>
   </configuration>
 ''

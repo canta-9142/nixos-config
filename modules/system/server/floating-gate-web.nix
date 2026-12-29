@@ -9,16 +9,7 @@ let
     "127.0.0.1/32"
   ]
   ++ lib.optionals haEnabled (
-    [ "${ha.blog.vip}/32" ]
-    ++ map (node: "${node.address}/32") (
-      lib.filter (
-        node:
-        lib.elem node.name [
-          "ryzen"
-          "cubiea5e"
-        ]
-      ) ha.member.nodes
-    )
+    [ "${ha.blog.vip}/32" ] ++ map (node: "${node.address}/32") ha.member.nodes
   );
   proxyListen = if haEnabled then "0.0.0.0" else "127.0.0.1";
 in

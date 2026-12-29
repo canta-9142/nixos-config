@@ -13,6 +13,8 @@
     ../../modules/system/cloudflare-warp.nix
 
     ./forgejo.nix
+    ../../modules/system/server/floating-gate-web.nix
+    ../../modules/system/server/floating-gate-replication.nix
     ../../modules/system/server/ha/site.nix
     ./monitoring.nix
 
@@ -20,6 +22,7 @@
   ];
 
   networking.hostName = "rock3b";
+  services.floating-gate-replication.pull.enable = true;
   homelab.ha = {
     member.enable = true;
     sbd.enable = true;
