@@ -202,6 +202,14 @@ class AutoRollout(unittest.TestCase):
         self.assertIn("SSH retry 1/3 succeeded", errors.getvalue())
         self.assertIn("Rollout succeeded", output.getvalue())
         for node in NODES:
+            self.assertIn(f"{node}: draining cluster resources", output.getvalue())
+            self.assertIn(f"{node}: activating live update", output.getvalue())
+            self.assertIn(f"{node}: committing boot configuration", output.getvalue())
+            self.assertIn(f"{node}: releasing standby", output.getvalue())
+            self.assertIn(
+                f"{node}: waiting for cluster resources and DRBD recovery",
+                output.getvalue(),
+            )
             self.assertIn(f"  {node}: updated (live)", output.getvalue())
 
     def test_persistent_disconnect_stops_after_three_retries_with_resume_id(self):
@@ -268,9 +276,20 @@ class AutoRollout(unittest.TestCase):
             finish_boot=Mock(),
             drbd=Mock(return_value=True),
         )
-        with patch("time.sleep") as sleep, redirect_stdout(io.StringIO()):
+        with (
+            patch("time.sleep") as sleep,
+            redirect_stdout(io.StringIO()) as output,
+        ):
             self.cli["resume"](plan)
         self.assertEqual(plan["phase"], "done")
+        self.assertEqual(
+            output.getvalue().splitlines(),
+            [
+                f"{node}: releasing standby",
+                f"{node}: waiting for cluster resources and DRBD recovery",
+                f"{node}: {plan['id']} committed and rejoined",
+            ],
+        )
         self.assertEqual(sleep.call_args_list, [call(1), call(2), call(4)])
         self.cli["finish_boot"].assert_called_once_with(plan)
         self.assertEqual(
@@ -403,9 +422,20 @@ class AutoRollout(unittest.TestCase):
             mutate=Mock(side_effect=standby),
             http=http,
         )
-        with patch("time.sleep") as sleep, redirect_stdout(io.StringIO()):
+        with (
+            patch("time.sleep") as sleep,
+            redirect_stdout(io.StringIO()) as output,
+        ):
             self.cli["resume"](plan)
         self.assertEqual(plan["phase"], "done")
+        self.assertEqual(
+            output.getvalue().splitlines(),
+            [
+                f"{node}: releasing standby",
+                f"{node}: waiting for cluster resources and DRBD recovery",
+                f"{node}: {plan['id']} committed and rejoined",
+            ],
+        )
         sleep.assert_called_once_with(1)
         # Rejoining inspects once for committed, then DRBD twice for release and twice for rejoined.
         inspect_calls = [

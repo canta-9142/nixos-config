@@ -672,6 +672,7 @@ def resume(plan):
         print(f"{node}: {update_id} already committed and rejoined")
         return
     if plan["phase"] == "draining":
+        print(f"{node}: draining cluster resources", flush=True)
         cluster_state = observe(observer(node), "cluster")
         nodes = require_cluster(cluster_state, healthy_peers=True, target=node)
         if cluster_state["cib"] != plan["cib"]:
@@ -758,6 +759,7 @@ def resume(plan):
         mutate(node, "standby", node, "off")
         return True
 
+    print(f"{node}: releasing standby", flush=True)
     wait_for(
         f"Waiting to release standby on {node}", release_standby, 300, retry_on=retry_on
     )
@@ -779,6 +781,7 @@ def resume(plan):
             plan, summary, both_replicas=True, drbd_cache=drbd_cache
         )
 
+    print(f"{node}: waiting for cluster resources and DRBD recovery", flush=True)
     wait_for("Waiting for cluster and DRBD recovery", rejoined, 600, retry_on=retry_on)
     plan["phase"] = "done"
     save(plan)
@@ -802,6 +805,7 @@ def finish_live(plan):
             else None
         )
 
+    print(f"{node}: activating live update", flush=True)
     info = wait_for("Waiting for the trial and SSH reconnect", ready, 300)
     if info["update"]["phase"] == "awaiting-confirmation":
         if USE_LAN and node == "ryzen":
@@ -818,7 +822,10 @@ def finish_live(plan):
             lambda: drain_confirmed(plan),
             40,
         )
+        print(f"{node}: committing boot configuration", flush=True)
         mutate(node, "confirm", plan["id"])
+    elif info["update"]["phase"] == "committing":
+        print(f"{node}: committing boot configuration", flush=True)
     expect_phase(plan, "committed", 190)
 
 
@@ -838,12 +845,14 @@ def finish_boot(plan):
             else None
         )
 
+    print(f"{node}: registering boot configuration", flush=True)
     info = wait_for("Waiting for boot registration", registered, 200)
     if info["update"]["phase"] == "committed":
         return
     if info["boot_id"] == plan["boot_id"]:
         if not plan["allow_reboot"] or not drain_confirmed(plan):
             raise Halt("Reboot is not permitted in the current cluster state")
+        print(f"{node}: rebooting into new generation", flush=True)
         try:
             mutate(node, "reboot", plan["id"])
         except Unreachable:
