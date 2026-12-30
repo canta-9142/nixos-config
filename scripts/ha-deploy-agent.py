@@ -27,6 +27,7 @@ HA_FILES = (
     "pacemaker/blog.xml",
     "pacemaker/grafana.xml",
     "pacemaker/nix-cache.xml",
+    "pacemaker/prometheus.xml",
 )
 PENDING = (
     "prepared",

@@ -47,6 +47,7 @@ in
     ./member.nix
     ./nix-cache.nix
     ./probe.nix
+    ./prometheus.nix
     ./sbd.nix
     ./witness.nix
     (import ./drbd.nix {
@@ -127,6 +128,10 @@ in
         enable = true;
         vip = "192.168.11.232";
         tunnelId = "46c7bbc2-fb14-4813-ae5d-77cdddb3478f";
+      };
+      prometheus = {
+        enable = true;
+        vip = "192.168.11.235";
       };
     };
 

@@ -4,6 +4,7 @@ let
 in
 {
   imports = [
+    ../../modules/system/server/prometheus.nix
     ../../modules/system/server/grafana-nodes.nix
     ../../modules/system/server/nix-ci-monitoring.nix
     ../../modules/system/server/node-exporter.nix
@@ -18,7 +19,6 @@ in
   };
 
   networking.firewall.extraInputRules = ''
-    iifname "enp39s0" ip saddr ${addresses.rock3b} ip daddr ${addresses.ryzen} tcp dport ${toString config.services.prometheus.exporters.node.port} accept
-    iifname "enp39s0" ip saddr ${addresses.rock3b} ip daddr ${addresses.ryzen} tcp dport ${toString config.services.nix-exporter.port} accept
+    iifname "enp39s0" ip saddr { ${addresses.rock3b}, ${addresses.cubiea5e} } ip daddr ${addresses.ryzen} tcp dport { ${toString config.services.prometheus.exporters.node.port}, ${toString config.services.nix-exporter.port} } accept
   '';
 }

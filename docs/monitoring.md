@@ -1,8 +1,17 @@
-# ROCK 3B のノード監視
+# ノード監視
 
-ROCK 3B の Prometheus が `rock3b`、`ryzen`、`cubiea5e` の Node Exporter を30秒間隔で収集する。時系列は ROCK の NVMe に保存し、保持期間は15日、TSDB の保持サイズの上限は2 GBとする。
+`rock3b`、`ryzen`、`cubiea5e` の各ノードで独立した Prometheus が稼働し、3台の Node Exporter を30秒間隔、Ryzen の `nix-ci` / `nix-exporter` を5秒間隔で収集する。時系列は各ノードのローカル TSDB に保存し、保持期間は15日、保持サイズの上限は2 GBとする。
 
-ROCK 上の Exporter はループバック経由で収集する。Ryzen の `192.168.11.201:9100` と Cubie の `192.168.11.103:9100` は、ROCK の `192.168.11.101` からの接続を許可する。Ryzen の許可ルールは LAN 側の `enp39s0` に限定する。LAN アドレスを変更するときは、該当する収集先とファイアウォールの設定を更新する。
+各ノード上のローカル Exporter はループバック経由で収集し、他ノードの Exporter は LAN インターフェース経由でピア2台からの接続を許可する。LAN アドレスを変更するときは、該当する収集先とファイアウォールの設定を更新する。
+
+## Homelab Display 向け API（VIP）
+
+3台とも Prometheus は `127.0.0.1:9090` 限定のまま、Caddy の TCP 9092 で固定クエリ専用の `/display/v1/nodes` と `/display/v1/ci` を提供する。Pacemaker の `prometheus-origin`（`/etc/pacemaker/prometheus.xml`、優先ノード `rock3b`）が VIP `192.168.11.235` を管理し、Grafana の専用 VIP（`192.168.11.233`、`rock3b` / `ryzen` のみ）とは分離する。
+
+```console
+sudo cibadmin --modify --scope configuration --xml-file /etc/pacemaker/prometheus.xml
+sudo crm_resource --resource prometheus-origin --meta --set-parameter target-role --parameter-value Started
+```
 
 ## Grafana を開く
 

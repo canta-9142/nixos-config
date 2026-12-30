@@ -7,7 +7,6 @@
 let
   addresses = import ../../../lib/ha-deploy-nodes.nix;
   isRyzen = config.networking.hostName == "ryzen";
-  metricsAddress = if isRyzen then "127.0.0.1" else addresses.ryzen;
   otlpPort = "4318";
   retentionDays = 7;
   traceRetention = "${toString (retentionDays * 24)}h";
@@ -128,38 +127,6 @@ in
           }
       );
     };
-
-    prometheus.scrapeConfigs = [
-      {
-        job_name = "nix-ci";
-        scrape_interval = "5s";
-        scrape_timeout = "4s";
-        static_configs = [
-          {
-            targets = [ "${metricsAddress}:9100" ];
-            labels.instance = "ryzen";
-          }
-        ];
-        metric_relabel_configs = [
-          {
-            source_labels = [ "__name__" ];
-            regex = "nix_ci_.*|node_textfile_scrape_error";
-            action = "keep";
-          }
-        ];
-      }
-      {
-        job_name = "nix-exporter";
-        scrape_interval = "5s";
-        scrape_timeout = "4s";
-        static_configs = [
-          {
-            targets = [ "${metricsAddress}:9110" ];
-            labels.instance = "ryzen";
-          }
-        ];
-      }
-    ];
 
     grafana.declarativePlugins = [
       pkgs.grafanaPlugins.prometheus

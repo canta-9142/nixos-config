@@ -6,14 +6,16 @@
   ...
 }:
 let
-  addresses = import ../../../lib/ha-deploy-nodes.nix;
   prometheus = config.services.prometheus;
   datasourceUid = "prometheus";
-  scrapeInterval = "30s";
+  scrapeInterval = prometheus.globalConfig.scrape_interval;
   dashboard = import ./node-dashboard.nix { inherit lib datasourceUid; };
 in
 {
-  imports = [ inputs.sops-nix.nixosModules.sops ];
+  imports = [
+    ./prometheus.nix
+    inputs.sops-nix.nixosModules.sops
+  ];
 
   sops.secrets = lib.genAttrs [ "grafana_admin_password" "grafana_secret_key" ] (_: {
     sopsFile = ../../../secrets/rock3b-grafana.yaml;
@@ -25,39 +27,6 @@ in
   systemd.services.grafana = {
     after = [ "systemd-time-wait-sync.service" ];
     requires = [ "systemd-time-wait-sync.service" ];
-  };
-
-  services.prometheus = {
-    enable = true;
-    listenAddress = "127.0.0.1";
-    globalConfig.scrape_interval = scrapeInterval;
-    retentionTime = "15d";
-    extraFlags = [ "--storage.tsdb.retention.size=2GB" ];
-    scrapeConfigs = [
-      {
-        job_name = "node";
-        metric_relabel_configs = [
-          {
-            source_labels = [ "__name__" ];
-            regex = "nix_ci_.*";
-            action = "drop";
-          }
-        ];
-        static_configs =
-          lib.mapAttrsToList
-            (name: address: {
-              targets = [
-                "${
-                  if name == config.networking.hostName then "127.0.0.1" else address
-                }:${toString prometheus.exporters.node.port}"
-              ];
-              labels.instance = name;
-            })
-            {
-              inherit (addresses) rock3b ryzen cubiea5e;
-            };
-      }
-    ];
   };
 
   services.grafana = {
