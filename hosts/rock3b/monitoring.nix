@@ -5,7 +5,7 @@
 }:
 let
   addresses = import ../../lib/ha-deploy-nodes.nix;
-  displayAddress = "192.168.11.2";
+  displayAddress = "192.168.11.151";
   displayPort = "9092";
   selector = ''job="node",instance=~"ryzen|rock3b|cubiea5e"'';
   idle = ''node_cpu_seconds_total{${selector},mode="idle"}'';
