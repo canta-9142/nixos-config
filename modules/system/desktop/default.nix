@@ -44,8 +44,6 @@
 
   environment.sessionVariables.NIXOS_OZONE_WL = "1";
 
-  networking.firewall.allowedTCPPorts = [ 5900 ]; # for wayvnc
-
   environment.systemPackages = with pkgs; [
     fuzzel
     swayidle
@@ -66,7 +64,5 @@
     adwaita-icon-theme
     bibata-cursors
     nwg-look
-
-    wayvnc
   ];
 }

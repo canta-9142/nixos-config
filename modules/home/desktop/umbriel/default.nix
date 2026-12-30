@@ -9,7 +9,6 @@
       # Noctalia and Hypridle already follow graphical-session.target.
       general.autostart = [
         "fcitx5 -d"
-        "wayvnc 0.0.0.0"
       ];
 
       input = {

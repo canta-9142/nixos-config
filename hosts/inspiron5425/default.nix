@@ -35,7 +35,6 @@ in
     ./locale.nix
     ./services.nix
     ./packages.nix
-    ./wayrdp.nix
     ./remote-rebuild
 
     ../../users/jinji/desktop.nix
