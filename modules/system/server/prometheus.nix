@@ -1,6 +1,7 @@
 {
   config,
   lib,
+  pkgs,
   ...
 }:
 let
@@ -35,6 +36,26 @@ let
     and on() (up{job="nix-ci",instance="ryzen"} == 1)
     and on() (node_textfile_scrape_error{job="nix-ci",instance="ryzen"} == 0)
   '';
+  ciRunDirectory = "/run/homelab-display-ci";
+  ciRunPoll = pkgs.writeShellApplication {
+    name = "homelab-display-ci-poll";
+    runtimeInputs = with pkgs; [ curl jq ];
+    text = ''
+      cd ${ciRunDirectory}
+      trap 'rm -f run.tmp' EXIT
+      if curl --fail --silent --show-error --max-time 5 \
+        'https://git.floating-gate.com/api/v1/repos/jinji/nixos-config/actions/runs?ref=refs%2Fheads%2Fmain&page=1&limit=1' |
+        jq --exit-status --compact-output '
+          if (.workflow_runs | type) != "array" then error("invalid workflow_runs")
+          else {workflow_runs: [.workflow_runs[:1][] | {index_in_repo, status}]} end
+        ' > run.tmp; then
+        mv run.tmp run.json
+      else
+        rm -f run.json
+        exit 1
+      fi
+    '';
+  };
   displayRoute = name: expr: ''
     @display_${name} {
       remote_ip 127.0.0.1 ${display.address}
@@ -71,6 +92,26 @@ in
   };
 
   config = {
+    systemd.services.homelab-display-ci = {
+      description = "Fetch the latest nixos-config Forgejo workflow run for Homelab Display";
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = lib.getExe ciRunPoll;
+        RuntimeDirectory = "homelab-display-ci";
+        RuntimeDirectoryPreserve = "yes";
+        TimeoutStartSec = "10s";
+      };
+    };
+
+    systemd.timers.homelab-display-ci = {
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnBootSec = "5s";
+        OnUnitInactiveSec = "15s";
+        AccuracySec = "1s";
+      };
+    };
+
     services.prometheus = {
       enable = true;
       listenAddress = "127.0.0.1";
@@ -142,6 +183,16 @@ in
         extraConfig = ''
           ${displayRoute "nodes" nodesQuery}
           ${displayRoute "ci" ciQuery}
+          @display_ci_run {
+            remote_ip 127.0.0.1 ${display.address}
+            method GET
+            expression `{http.request.uri} == "/display/v1/ci-run"`
+          }
+          handle @display_ci_run {
+            root * ${ciRunDirectory}
+            rewrite * /run.json
+            file_server
+          }
           respond 404
         '';
       };
