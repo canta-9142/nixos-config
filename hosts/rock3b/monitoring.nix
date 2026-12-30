@@ -18,6 +18,34 @@ let
     (field "memory" "100*(1-${available}/${total})")
     (field "memory_observed" "timestamp(${available})")
   ];
+  # Keep distinct parallel activities with the same name, as in the live CI panel.
+  active = ''
+    max by(run_number,ci_job,attempt,kind,activity,activity_id) (
+      (time() - nix_ci_activity_started_seconds{job="nix-ci"})
+      and on(trace_id,scope_id) (time() - nix_ci_scope_heartbeat_seconds{job="nix-ci"} < 30)
+    )
+  '';
+  # The unlabeled total distinguishes an idle runner (zero) from a failed scrape (no rows).
+  ciQuery = ''
+    (topk(12, ${active}) or count(${active}) or vector(0))
+    and on() (up{job="nix-ci",instance="ryzen"} == 1)
+    and on() (node_textfile_scrape_error{job="nix-ci",instance="ryzen"} == 0)
+  '';
+  displayRoute = name: expr: ''
+    @display_${name} {
+      remote_ip ${displayAddress}
+      method GET
+      expression `{http.request.uri} == "/display/v1/${name}"`
+    }
+    handle @display_${name} {
+      reverse_proxy 127.0.0.1:${toString config.services.prometheus.port} {
+        method GET
+        rewrite /api/v1/query?query=${lib.escapeURL expr}
+        header_up -Authorization
+        header_up -Cookie
+      }
+    }
+  '';
 in
 {
   imports = [
@@ -40,19 +68,8 @@ in
     listenAddresses = [ "0.0.0.0" ];
     logFormat = "output stderr";
     extraConfig = ''
-      @display {
-        remote_ip ${displayAddress}
-        method GET
-        expression `{http.request.uri} == "/display/v1/nodes"`
-      }
-      handle @display {
-        reverse_proxy 127.0.0.1:${toString config.services.prometheus.port} {
-          method GET
-          rewrite /api/v1/query?query=${lib.escapeURL query}
-          header_up -Authorization
-          header_up -Cookie
-        }
-      }
+      ${displayRoute "nodes" query}
+      ${displayRoute "ci" ciQuery}
       respond 404
     '';
   };
