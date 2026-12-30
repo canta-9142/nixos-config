@@ -1,6 +1,9 @@
 { config, ... }:
 {
-  imports = [ ../../modules/system/nix/cache-client.nix ];
+  imports = [
+    ../../modules/system/nix/cache-client.nix
+    ../../modules/system/nix/desktop-caches.nix
+  ];
 
   sops.secrets.nix_builder_private_key = {
     sopsFile = ../../secrets/nix-builder.yaml;

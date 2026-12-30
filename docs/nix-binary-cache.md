@@ -292,8 +292,7 @@ PRや他ブランチでは実行しない。定期更新のscheduleと`update_lo
 1. 既存Web CIと同じrevisionに固定したcheckout actionで対象コミットを取得する。認証情報はGit設定に残さない。
 2. checkout済みHEADがイベントのSHAと一致することを確認する。
 3. `nix build .#nixosConfigurations.inspiron5425.config.system.build.toplevel`でlaptop構成全体をビルドする。
-   lockは更新せず、flake側のキャッシュ設定は`--accept-flake-config`で受け入れる。
-   Nix daemonの信頼設定を変更する権限はないため、未許可の追加キャッシュ設定は無視されることがある。
+   lockは更新せず、追加キャッシュはRyzen側の`nix.settings`で設定したものを使う。
 4. `result`の絶対pathをsudo経由の公開コマンドへ渡し、closure全体を署名・公開する。
 5. 公開HTTPSのキャッシュを`nix store verify --no-contents --recursive --sigs-needed 1`で確認する。
    checkoutした公開鍵を使い、closure全体のメタデータと署名を検証する。

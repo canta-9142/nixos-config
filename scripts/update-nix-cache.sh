@@ -50,12 +50,12 @@ for attempt in 1 2 3; do
   declare -A before=()
   for target in "$@"; do
     [[ $target == .#nixosConfigurations.*.config.system.build.toplevel ]] || continue
-    if path=$(nix eval --accept-flake-config --no-update-lock-file \
+    if path=$(nix eval --no-update-lock-file \
       --raw "${target}.outPath"); then
       before["$target"]=$path
     fi
   done
-  ci_trace nix 'nix flake update' nix flake update --accept-flake-config
+  ci_trace nix 'nix flake update' nix flake update
   if ! git diff --quiet -- flake.lock; then
     git -c user.name=nix-cache-updater \
       -c user.email=nix-cache-updater@floating-gate.com \
@@ -66,7 +66,7 @@ for attempt in 1 2 3; do
   build_cache_kernels "$build_roots_dir/kernel" "$@"
   build_cache_targets "$max_jobs" "$cores" "$build_roots_dir/targets.drvs" result "$@" > build-results.json
   jq -er '[.[].outputs[]] | unique | .[]' build-results.json > build-paths.txt
-  ci_trace nix 'nix print-dev-env' nix print-dev-env --accept-flake-config --no-update-lock-file \
+  ci_trace nix 'nix print-dev-env' nix print-dev-env --no-update-lock-file \
     --max-jobs "$max_jobs" --cores "$cores" --profile "$build_roots_dir/profile" \
     .#devShells.x86_64-linux.default >/dev/null
   readlink -e -- "$build_roots_dir/profile" >> build-paths.txt
@@ -106,7 +106,7 @@ for attempt in 1 2 3; do
 
       if [[ -z ${before[$target]:-} ]]; then
         echo "Package diff unavailable: could not evaluate the previous system output" >&2
-      elif ! after=$(nix eval --accept-flake-config --no-update-lock-file \
+      elif ! after=$(nix eval --no-update-lock-file \
         --raw "${target}.outPath"); then
         echo "Package diff unavailable: could not evaluate the updated system output" >&2
       elif [[ ${before[$target]} == "$after" ]]; then

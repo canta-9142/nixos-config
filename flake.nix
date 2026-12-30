@@ -81,20 +81,6 @@
     nix-exporter.inputs.nixpkgs.follows = "nixpkgs";
   };
 
-  nixConfig = {
-    extra-substituters = [
-      "https://install.determinate.systems"
-      "https://noctalia.cachix.org"
-      "https://look.cachix.org"
-    ];
-
-    extra-trusted-public-keys = [
-      "cache.flakehub.com-3:hJuILl5sVK4iKm86JzgdXW12Y2Hwd5G07qKtHTOcDCM="
-      "noctalia.cachix.org-1:pCOR47nnMEo5thcxNDtzWpOxNFQsBRglJzxWPp3dkU4="
-      "look.cachix.org-1:8elPCeSVBzlDZXqIRKBK9GyLIK/Hoe1xiWZF0ir7uX4="
-    ];
-  };
-
   outputs =
     inputs@{ self, flake-parts, ... }:
     let

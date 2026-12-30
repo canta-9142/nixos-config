@@ -33,7 +33,7 @@ jq -er '[.[].outputs[]] | unique | .[]' "$RUNNER_TEMP/cache-build-results.json" 
   > "$RUNNER_TEMP/cache-paths"
 
 test -s "$RUNNER_TEMP/cache-paths"
-ci_trace nix 'nix print-dev-env' nix print-dev-env --accept-flake-config --no-update-lock-file \
+ci_trace nix 'nix print-dev-env' nix print-dev-env --no-update-lock-file \
   --max-jobs 2 --cores 4 --profile "$build_roots_dir/profile" \
   .#devShells.x86_64-linux.default >/dev/null
 readlink -e -- "$build_roots_dir/profile" >> "$RUNNER_TEMP/cache-paths"

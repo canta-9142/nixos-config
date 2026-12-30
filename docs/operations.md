@@ -57,7 +57,7 @@ FlakeHub の `DeterminateSystems/determinate` の NixOS モジュールを読み
 flake は既定で有効だが、明示のため `extra-experimental-features` に `nix-command` と `flakes` を残している。
 
 Determinate Nix のビルド済みバイナリは `https://install.determinate.systems` から取得する。
-flake の `nixConfig` と各ホストの `nix.settings` の両方に取得先と公開鍵を設定している。
+各ホストの `nix.settings`（`modules/system/nix/default.nix`）に取得先と公開鍵を設定している。
 `determinate` 入力には `follows` を付けない。付けると公式キャッシュと一致せず、
 特に ARM 2台分を Ryzen の binfmt でソースビルドすることになる。
 

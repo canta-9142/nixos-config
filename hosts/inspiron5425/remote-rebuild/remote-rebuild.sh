@@ -27,7 +27,7 @@ rsync -a --delete "$local_dir/source/" "$host:$remote_dir/source/"
 # shellcheck disable=SC2029
 result=$(ssh "$host" "sh -s -- '$remote_dir'" <<'REMOTE'
 set -eu
-nix build --accept-flake-config --no-update-lock-file \
+nix build --no-update-lock-file \
   --out-link "$1/result" --print-out-paths \
   "$1/source#nixosConfigurations.inspiron5425.config.system.build.toplevel"
 REMOTE
