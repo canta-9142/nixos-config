@@ -17,11 +17,18 @@ in
     inputs.sops-nix.nixosModules.sops
   ];
 
-  sops.secrets = lib.genAttrs [ "grafana_admin_password" "grafana_secret_key" ] (_: {
-    sopsFile = ../../../secrets/rock3b-grafana.yaml;
-    owner = "grafana";
-    restartUnits = [ "grafana.service" ];
-  });
+  sops = {
+    age = {
+      keyFile = "/var/lib/sops-nix/key.txt";
+      generateKey = false;
+      sshKeyPaths = [ ];
+    };
+    secrets = lib.genAttrs [ "grafana_admin_password" "grafana_secret_key" ] (_: {
+      sopsFile = ../../../secrets/rock3b-grafana.yaml;
+      owner = "grafana";
+      restartUnits = [ "grafana.service" ];
+    });
+  };
 
   systemd.additionalUpstreamSystemUnits = [ "systemd-time-wait-sync.service" ];
   systemd.services.grafana = {

@@ -42,10 +42,17 @@
     age = {
       keyFile = "/home/jinji/.config/sops/age/keys.txt";
       generateKey = false;
+      sshKeyPaths = [ ];
     };
-    secrets.ssh_private_key = {
-      owner = "jinji";
-      mode = "0400";
+    secrets = {
+      ssh_private_key = {
+        owner = "jinji";
+        mode = "0400";
+      };
+      ha_sudo_private_key = {
+        owner = "jinji";
+        mode = "0400";
+      };
     };
   };
 

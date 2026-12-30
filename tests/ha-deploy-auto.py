@@ -874,14 +874,21 @@ class AutoRollout(unittest.TestCase):
             patch.dict(os.environ, {"SSH_AUTH_SOCK": "/login-agent"}, clear=True),
         ):
             home = Path(directory)
-            key = home / ".ssh/id_ed25519_ha_sudo"
-            key.parent.mkdir()
-            key.touch()
+            secret_key = home / "secrets/ha_sudo_private_key"
+            secret_key.parent.mkdir()
+            secret_key.touch()
+            legacy_key = home / ".ssh/id_ed25519_ha_sudo"
+            legacy_key.parent.mkdir()
+            legacy_key.touch()
             path = str(home / "sudo-agent")
             agent.bind(path)
             resources = Mock()
             start = Mock(return_value=path)
-            self.cli.update(SUDO_AGENT_RESOURCES=resources, start_sudo_agent=start)
+            self.cli.update(
+                SUDO_AGENT_RESOURCES=resources,
+                SUDO_KEY_PATH=secret_key,
+                start_sudo_agent=start,
+            )
             with patch.object(Path, "home", return_value=home):
                 for _ in range(2):
                     env = self.cli["sudo_agent_environment"]()
@@ -889,8 +896,33 @@ class AutoRollout(unittest.TestCase):
                     self.assertEqual(env["SSH_AUTH_SOCK"], "/login-agent")
                 self.cli["USE_SUDO_PASSWORD"] = True
                 self.assertIsNone(self.cli["sudo_agent_environment"]())
-            start.assert_called_once_with(resources, key)
+            start.assert_called_once_with(resources, secret_key)
             self.assertNotIn("HA_SUDO_AGENT_SOCK", os.environ)
+
+    def test_sudo_key_falls_back_to_ssh_dir_and_respects_override(self):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.dict(os.environ, {}, clear=True),
+        ):
+            home = Path(directory)
+            missing_secret = home / "secrets/ha_sudo_private_key"
+            legacy_key = home / ".ssh/id_ed25519_ha_sudo"
+            legacy_key.parent.mkdir()
+            legacy_key.touch()
+            override_key = home / "custom-key"
+            override_key.touch()
+            self.cli.update(SUDO_KEY_PATH=missing_secret)
+            with patch.object(Path, "home", return_value=home):
+                self.assertEqual(self.cli["default_sudo_key"](), legacy_key)
+                with patch.dict(os.environ, {"HA_SUDO_SSH_KEY": str(override_key)}):
+                    self.assertEqual(self.cli["default_sudo_key"](), override_key)
+                with (
+                    patch.dict(
+                        os.environ, {"HA_SUDO_SSH_KEY": str(home / "missing-key")}
+                    ),
+                    self.assertRaisesRegex(self.cli["Halt"], "HA_SUDO_SSH_KEY"),
+                ):
+                    self.cli["default_sudo_key"]()
 
     def test_start_disconnect_waits_for_the_same_update(self):
         node = "cubiea5e"

@@ -44,6 +44,7 @@ HTTP_TIMEOUT = 4
 USE_LAN = False
 USE_SUDO_PASSWORD = False
 SUDO_AGENT_SOCKET = None
+SUDO_KEY_PATH = Path("/run/secrets/ha_sudo_private_key")
 DRBD_DISKS = {"rock3b", "cubiea5e"}
 
 
@@ -86,6 +87,19 @@ def start_sudo_agent(resources, key):
     raise Halt("Could not start the dedicated sudo SSH agent")
 
 
+def default_sudo_key():
+    configured = os.environ.get("HA_SUDO_SSH_KEY")
+    if configured:
+        key = Path(configured).expanduser()
+        if not key.is_file():
+            raise Halt(f"HA_SUDO_SSH_KEY does not exist: {key}")
+        return key
+    for key in (SUDO_KEY_PATH, Path.home() / ".ssh/id_ed25519_ha_sudo"):
+        if key.is_file():
+            return key
+    return None
+
+
 def sudo_agent_environment():
     global SUDO_AGENT_SOCKET
     if USE_SUDO_PASSWORD:
@@ -93,8 +107,8 @@ def sudo_agent_environment():
     socket = os.environ.get("HA_SUDO_AGENT_SOCK")
     if socket is None:
         if SUDO_AGENT_SOCKET is None:
-            key = Path.home() / ".ssh/id_ed25519_ha_sudo"
-            if not key.is_file():
+            key = default_sudo_key()
+            if key is None:
                 return None
             SUDO_AGENT_SOCKET = start_sudo_agent(SUDO_AGENT_RESOURCES, key)
         socket = SUDO_AGENT_SOCKET
