@@ -44,14 +44,6 @@ in
       };
       log.LEVEL = "Info";
     };
-
-    dump = {
-      enable = true;
-      interval = "03:30";
-      backupDir = lib.mkDefault "/var/backup/forgejo";
-      type = "tar.zst";
-      age = "30d";
-    };
   };
 
   systemd.services = {
@@ -76,7 +68,5 @@ in
         done
       '';
     };
-    forgejo-dump.unitConfig.ConditionPathExists = lib.mkIf (!ha) readyFile;
   };
-  systemd.timers.forgejo-dump.unitConfig.ConditionPathExists = lib.mkIf (!ha) readyFile;
 }

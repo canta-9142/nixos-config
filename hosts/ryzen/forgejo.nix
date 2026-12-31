@@ -74,14 +74,6 @@ in
       actions.ENABLED = true;
       log.LEVEL = "Info";
     };
-
-    dump = {
-      enable = true;
-      interval = "03:30";
-      backupDir = "/var/backup/forgejo";
-      type = "tar.zst";
-      age = "30d";
-    };
   };
 
   networking.firewall.extraInputRules = ''
@@ -112,7 +104,6 @@ in
         done
       '';
     };
-    forgejo-dump.unitConfig.ConditionPathExists = readyFile;
   }
   // lib.optionalAttrs (tunnelId != null) {
     ${tunnelUnit} = {
@@ -120,7 +111,6 @@ in
       serviceConfig.ExecStart = lib.mkForce "${lib.getExe cloudflared.package} tunnel --config=${tunnelConfig} --no-autoupdate run";
     };
   };
-  systemd.timers.forgejo-dump.unitConfig.ConditionPathExists = readyFile;
 
   services.cloudflared = lib.mkIf (tunnelId != null) {
     enable = true;

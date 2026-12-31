@@ -130,7 +130,6 @@ in
         inherit stateDir user;
         group = user;
         settings.server.SSH_DOMAIN = vip;
-        dump.backupDir = "/var/backup/forgejo-ha";
       };
 
       users.users.${user} = {
@@ -149,7 +148,6 @@ in
       systemd.services = {
         forgejo = {
           wantedBy = lib.mkForce [ ];
-          wants = [ "forgejo-dump.timer" ];
           restartIfChanged = false;
           unitConfig = mountAssertions;
           preStart = lib.mkBefore checkMount;
@@ -165,25 +163,6 @@ in
           unitConfig = mountAssertions;
           preStart = lib.mkBefore checkMount;
         };
-        forgejo-dump = {
-          partOf = [ activeUnit ];
-          restartIfChanged = false;
-          unitConfig = mountAssertions // {
-            Requisite = activeUnit;
-          };
-          preStart = checkMount;
-          serviceConfig = {
-            TimeoutStopSec = "15s";
-          }
-          // lib.optionalAttrs (config.networking.hostName == "cubiea5e") {
-            MemoryHigh = "768M";
-            MemoryMax = "1G";
-          };
-        };
-      };
-      systemd.timers.forgejo-dump = {
-        wantedBy = lib.mkForce [ ];
-        partOf = [ activeUnit ];
       };
     })
   ];
